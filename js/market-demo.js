@@ -24,6 +24,8 @@ const CATALOG = [
   ["SI=F", null, "Argent (Silver futures)", "matiere", "COMEX", "USD", 50, 0.018, 0.2],
   ["CL=F", null, "Pétrole WTI (Crude oil futures)", "matiere", "NYMEX", "USD", 60, 0.02, -0.05],
   ["BZ=F", null, "Pétrole Brent (futures)", "matiere", "ICE", "USD", 64, 0.019, -0.05],
+  ["PL=F", null, "Platine (futures)", "matiere", "NYMEX", "USD", 1500, 0.016, 0.1],
+  ["PA=F", null, "Palladium (futures)", "matiere", "NYMEX", "USD", 1350, 0.02, 0],
   ["NG=F", null, "Gaz naturel (futures)", "matiere", "NYMEX", "USD", 4.2, 0.035, 0.05],
   ["HG=F", null, "Cuivre (futures)", "matiere", "COMEX", "USD", 5.1, 0.015, 0.08],
   ["BTC-USD", null, "Bitcoin USD", "crypto", "CCC", "USD", 92000, 0.03, 0.35],
@@ -50,6 +52,7 @@ const CATALOG = [
   ["USDEUR=X", null, "USD/EUR", "devise", "CCY", "EUR", 0.862, 0.004, -0.02],
   ["GBPEUR=X", null, "GBP/EUR", "devise", "CCY", "EUR", 1.14, 0.004, 0],
   ["CHFEUR=X", null, "CHF/EUR", "devise", "CCY", "EUR", 1.07, 0.003, 0.01],
+  ["CADEUR=X", null, "CAD/EUR", "devise", "CCY", "EUR", 0.62, 0.004, 0],
   ["JPYEUR=X", null, "JPY/EUR", "devise", "CCY", "EUR", 0.0056, 0.005, -0.03],
 ].map(([symbol, isin, name, type, exchange, currency, price, vol, drift]) => ({ symbol, isin, name, type, exchange, currency, price, vol, drift }));
 

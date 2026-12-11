@@ -21,7 +21,7 @@ js/app.js                  Démarrage, écran de connexion, barre de navigation 
                            (e-mail, mot de passe, déconnexion), routage par hash
 js/util.js                 Échappement HTML, formatage (fr-FR), dates locales, modal, toast, icônes
 js/market.js               Calculs portefeuille : conversion devise, alignement des dates, sommes
-js/cryptos.js              Liste des cryptos connues (symboles Yahoo) pour la liste déroulante
+js/cryptos.js              Listes rapides du formulaire : cryptos, matières premières, devises (symboles Yahoo)
 js/market-demo.js          Cours simulés déterministes pour le mode démo (PAS des cours réels)
 js/backend/index.js        Choisit le backend : Supabase si configuré, sinon démo (?demo force la démo)
 js/backend/supabase.js     Backend réel (supabase-js 2 chargé depuis jsDelivr en ESM)
@@ -88,6 +88,14 @@ Toute nouvelle fonctionnalité de données doit être ajoutée **aux deux** back
 - `isin` : identifiant unique international du titre, facultatif, validé (format + clé de
   contrôle Luhn, `isValidIsin`). Yahoo ne renvoie pas l'ISIN : il est rempli quand l'utilisateur
   recherche par ISIN, sinon saisi à la main. Matières premières / cryptos : pas d'ISIN.
+
+### Formulaire d'actif (js/pages/portfolio.js)
+
+- On choisit d'abord le type (boutons), puis `TYPE_UI` adapte libellés, exemples et liste
+  rapide ; les champs portant `data-for="types…"` ne s'affichent que pour ces types :
+  ISIN (action, etf, obligation), TER (etf, obligation), staking (crypto),
+  « sans cotation » (autre, obligation). Choisir un résultat de recherche d'un autre type
+  bascule le type.
 
 ### Budget (js/pages/budget.js)
 

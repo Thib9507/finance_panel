@@ -23,3 +23,24 @@ export const POPULAR_CRYPTOS = [
   ["NEAR-USD", "NEAR Protocol (NEAR)"],
   ["IO29835-USD", "io.net (IO)"],
 ];
+
+// Matières premières (contrats à terme Yahoo, cotés en USD)
+export const COMMODITIES = [
+  ["GC=F", "Or (once)"],
+  ["SI=F", "Argent (once)"],
+  ["PL=F", "Platine (once)"],
+  ["PA=F", "Palladium (once)"],
+  ["CL=F", "Pétrole WTI (baril)"],
+  ["BZ=F", "Pétrole Brent (baril)"],
+  ["NG=F", "Gaz naturel (MMBtu)"],
+  ["HG=F", "Cuivre (livre)"],
+];
+
+// Devises : cours exprimé en euros (1 unité = x EUR)
+export const CURRENCY_PAIRS = [
+  ["USDEUR=X", "Dollar américain (USD)"],
+  ["GBPEUR=X", "Livre sterling (GBP)"],
+  ["CHFEUR=X", "Franc suisse (CHF)"],
+  ["JPYEUR=X", "Yen (JPY)"],
+  ["CADEUR=X", "Dollar canadien (CAD)"],
+];

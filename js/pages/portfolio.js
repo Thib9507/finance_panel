@@ -2,7 +2,18 @@
 import { esc, money, num, pct, signCls, modal, confirmDialog, toast, fieldValue, numValue, today, $, $$, ICONS, isValidIsin, looksLikeIsin } from "../util.js";
 import { loadPortfolio, quantityAt, isStaking } from "../market.js";
 import { CONFIG } from "../config.js";
-import { POPULAR_CRYPTOS } from "../cryptos.js";
+import { POPULAR_CRYPTOS, COMMODITIES, CURRENCY_PAIRS } from "../cryptos.js";
+
+// Ce que le formulaire d'actif affiche selon le type choisi
+const TYPE_UI = {
+  action: { q: "Rechercher une action", ph: "ex. Apple, LVMH, Air Liquide, FR0000121014", sym: "AAPL, MC.PA, AI.PA", qty: "ex. 10", fees: "Frais d'achat (courtage)" },
+  etf: { q: "Rechercher un ETF ou un fonds", ph: "ex. MSCI World, S&P 500, CW8, LU1681043599", sym: "CW8.PA, ESE.PA", qty: "ex. 25", fees: "Frais d'achat (courtage)" },
+  obligation: { q: "Rechercher une obligation ou un fonds obligataire", ph: "ex. nom ou ISIN", sym: "ticker Yahoo", qty: "ex. 5", fees: "Frais d'achat (courtage)" },
+  crypto: { q: "Rechercher une crypto", ph: "ex. bitcoin, solana, io.net", sym: "BTC-USD, IO29835-USD", qty: "ex. 0,05", fees: "Frais d'achat (plateforme)", list: ["Cryptos les plus connues", POPULAR_CRYPTOS] },
+  matiere: { q: "Rechercher une matière première", ph: "ex. or, argent, pétrole, cuivre", sym: "GC=F, BZ=F", qty: "ex. 2 (onces, barils…)", fees: "Frais d'achat", list: ["Matières premières courantes", COMMODITIES] },
+  devise: { q: "Rechercher une devise", ph: "ex. dollar, livre, franc suisse", sym: "USDEUR=X", qty: "montant détenu, ex. 1000", fees: "Frais de change", list: ["Devises courantes", CURRENCY_PAIRS] },
+  autre: { q: "Rechercher un actif coté", ph: "nom, ticker ou ISIN", sym: "ticker Yahoo", qty: "ex. 1", fees: "Frais d'achat" },
+};
 
 export const TYPES = {
   action: "Action", etf: "ETF / fonds", matiere: "Matière première", crypto: "Crypto",
@@ -175,38 +186,39 @@ export async function renderPortfolio(root, { backend, go }) {
       submitLabel: isNew ? "Ajouter" : "Enregistrer",
       wide: true,
       body: `
-        <label class="field suggest"><span>Rechercher un titre, une matière première, une crypto…</span>
-          <input type="search" name="q" placeholder="ex. Apple, LVMH, FR0000121014, or, pétrole, bitcoin" autocomplete="off" ${manual ? "disabled" : ""}>
-          <ul role="listbox" hidden></ul></label>
-        <label class="field"><span>… ou choisis une crypto connue</span>
-          <select name="crypto_pick" ${manual ? "disabled" : ""}>
-            <option value="">Liste des cryptos les plus connues</option>
-            ${POPULAR_CRYPTOS.map(([s, n]) => `<option value="${esc(s)}">${esc(n)}</option>`).join("")}
-          </select></label>
-        <label class="small" style="display:flex;gap:10px;align-items:center;min-height:36px"><input type="checkbox" name="manual" ${manual ? "checked" : ""}> Actif sans cotation (livret, immobilier, objet…) : valeur saisie à la main</label>
+        <fieldset class="type-pick"><legend class="small" style="font-weight:500;margin-bottom:6px">Type d'actif</legend>
+          <div class="seg">${Object.entries(TYPES).map(([k, v]) => `<label><input type="radio" name="asset_type" value="${k}" ${a.asset_type === k ? "checked" : ""}><span>${v}</span></label>`).join("")}</div>
+        </fieldset>
+        <label class="small" data-for="autre obligation" style="display:flex;gap:10px;align-items:center;min-height:36px"><input type="checkbox" name="manual" ${manual ? "checked" : ""}> Sans cotation (livret, immobilier, objet…) : valeur saisie à la main</label>
+        <div class="grid2" data-quote>
+          <label class="field suggest"><span id="q-label">Rechercher</span>
+            <input type="search" name="q" autocomplete="off">
+            <ul role="listbox" hidden></ul></label>
+          <label class="field" id="quick-field"><span id="quick-label">… ou choisis dans la liste</span>
+            <select name="quick_pick"></select></label>
+        </div>
         <div class="grid3">
-          <label class="field"><span>Symbole (ticker)</span><input type="text" name="symbol" value="${esc(a.symbol ?? "")}" placeholder="AAPL, MC.PA, GC=F" ${manual ? "disabled" : ""}></label>
-          <label class="field"><span>Code ISIN</span><input type="text" name="isin" value="${esc(a.isin ?? "")}" maxlength="12" placeholder="ex. FR0000121014" autocapitalize="characters" spellcheck="false"></label>
+          <label class="field" data-quote><span>Symbole (ticker Yahoo)</span><input type="text" name="symbol" value="${esc(a.symbol ?? "")}"></label>
+          <label class="field" data-for="action etf obligation"><span>Code ISIN</span><input type="text" name="isin" value="${esc(a.isin ?? "")}" maxlength="12" placeholder="ex. FR0000121014" autocapitalize="characters" spellcheck="false"></label>
           <label class="field"><span>Nom</span><input type="text" name="name" value="${esc(a.name)}" required maxlength="120"></label>
         </div>
-        <p class="small muted" style="margin-top:-6px">L'ISIN est l'identifiant unique international du titre (12 caractères). Les matières premières et cryptos n'en ont pas.</p>
-        <p class="small muted" id="quote-info">${a.symbol ? "" : "Choisis un résultat de recherche pour remplir le symbole et la devise."}</p>
+        <p class="small muted" data-for="action etf obligation" style="margin-top:-6px">L'ISIN est l'identifiant unique international du titre (12 caractères), facultatif.</p>
+        <p class="small muted" id="quote-info" data-quote></p>
         <div class="grid3">
-          <label class="field"><span>Type</span><select name="asset_type">${Object.entries(TYPES).map(([k, v]) => `<option value="${k}" ${a.asset_type === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
           <label class="field"><span>Devise de cotation</span><select name="currency">${[...new Set([a.currency, ...CURRENCIES])].map((c) => `<option ${a.currency === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
           <label class="field"><span>Date d'achat</span><input type="date" name="purchase_date" value="${esc(a.purchase_date ?? "")}"></label>
         </div>
         <div class="grid3">
-          <label class="field"><span>Quantité</span><input type="text" inputmode="decimal" name="quantity" value="${esc(a.quantity)}" required placeholder="ex. 10 ou 0,05"></label>
+          <label class="field"><span id="qty-label">Quantité</span><input type="text" inputmode="decimal" name="quantity" value="${esc(a.quantity)}" required></label>
           <label class="field"><span>Prix d'achat unitaire</span><input type="text" inputmode="decimal" name="unit_price" value="${esc(a.unit_price)}" required placeholder="dans la devise"></label>
-          <label class="field" id="manual-price" ${manual ? "" : "hidden"}><span>Valeur unitaire actuelle</span><input type="text" inputmode="decimal" name="manual_price" value="${esc(a.manual_price ?? "")}" placeholder="vide = prix d'achat"></label>
+          <label class="field" id="manual-price"><span>Valeur unitaire actuelle</span><input type="text" inputmode="decimal" name="manual_price" value="${esc(a.manual_price ?? "")}" placeholder="vide = prix d'achat"></label>
         </div>
         <div class="grid3">
-          <label class="field"><span>Frais d'achat (courtage)</span><input type="text" inputmode="decimal" name="purchase_fees" value="${esc(Number(a.purchase_fees) || "")}" placeholder="total, dans la devise"></label>
-          <label class="field" id="ter-field" ${["etf", "obligation"].includes(a.asset_type) ? "" : "hidden"}><span>Frais de gestion annuels (TER, %)</span><input type="text" inputmode="decimal" name="ter" value="${esc(a.ter ?? "")}" placeholder="ex. 0,38"></label>
+          <label class="field"><span id="fees-label">Frais d'achat (courtage)</span><input type="text" inputmode="decimal" name="purchase_fees" value="${esc(Number(a.purchase_fees) || "")}" placeholder="total, dans la devise"></label>
+          <label class="field" data-for="etf obligation"><span>Frais de gestion annuels (TER, %)</span><input type="text" inputmode="decimal" name="ter" value="${esc(a.ter ?? "")}" placeholder="ex. 0,38"></label>
           <p class="small muted" id="fees-info" style="align-self:end"></p>
         </div>
-        <fieldset class="stake-box" id="stake-box" ${a.asset_type === "crypto" ? "" : "hidden"}>
+        <fieldset class="stake-box" data-for="crypto">
           <label class="small" style="display:flex;gap:10px;align-items:center;min-height:36px;font-weight:500"><input type="checkbox" name="staking" ${staked ? "checked" : ""}> Cette crypto est en staking</label>
           <div class="grid3" id="stake-fields" ${staked ? "" : "hidden"}>
             <label class="field"><span>Rendement annuel (APY, %)</span><input type="text" inputmode="decimal" name="staking_apy" value="${esc(a.staking_apy ?? "")}" placeholder="ex. 3,5"></label>
@@ -218,13 +230,13 @@ export async function renderPortfolio(root, { backend, go }) {
         ${groups.length ? `<fieldset style="border:0;padding:0;margin:0"><legend class="small" style="font-weight:500;margin-bottom:6px">Groupes</legend>
           <div class="checks">${groups.map((g) => `<label><input type="checkbox" name="groups" value="${esc(g.id)}" ${a.group_ids.includes(g.id) ? "checked" : ""}> ${esc(g.name)}</label>`).join("")}</div></fieldset>` : ""}
         <label class="field"><span>Notes</span><textarea name="notes" maxlength="1000">${esc(a.notes ?? "")}</textarea></label>`,
-      onOpen: (form) => { setupSearch(form); setupStaking(form); setupFees(form); },
+      onOpen: (form) => { setupType(form); setupSearch(form); setupStaking(form); setupFees(form); },
       onSubmit: async (form) => {
-        const isManual = form.manual.checked;
+        const isManual = form.manual.checked && ["autre", "obligation"].includes(form.asset_type.value);
         const row = {
           ...(isNew ? {} : { id: a.id }),
           symbol: isManual ? null : fieldValue(form, "symbol").toUpperCase() || null,
-          isin: fieldValue(form, "isin").replace(/\s/g, "").toUpperCase() || null,
+          isin: ["action", "etf", "obligation"].includes(form.asset_type.value) ? fieldValue(form, "isin").replace(/\s/g, "").toUpperCase() || null : null,
           name: fieldValue(form, "name"),
           asset_type: form.asset_type.value,
           currency: form.currency.value,
@@ -246,7 +258,7 @@ export async function renderPortfolio(root, { backend, go }) {
           if (row.staking_since > today()) throw new Error("La date de début du staking ne peut pas être dans le futur.");
         }
         if (!row.name) throw new Error("Donne un nom à l'actif.");
-        if (!isManual && !row.symbol) throw new Error("Indique un symbole (ou coche « Actif sans cotation »).");
+        if (!isManual && !row.symbol) throw new Error("Choisis l'actif dans la recherche ou la liste, ou indique son symbole.");
         if (row.symbol && !/^[A-Z0-9.\-=^]{1,32}$/.test(row.symbol)) throw new Error("Symbole invalide.");
         if (row.isin && !isValidIsin(row.isin)) throw new Error("Code ISIN invalide : 12 caractères, ex. FR0000121014 (vérifie le dernier chiffre).");
         if (row.quantity == null || row.quantity < 0) throw new Error("Quantité invalide.");
@@ -261,11 +273,40 @@ export async function renderPortfolio(root, { backend, go }) {
     if (saved) { toast(isNew ? "Actif ajouté" : "Actif modifié"); reload(); }
   }
 
+  const setType = (form, t) => { form.asset_type.value = t; form.dispatchEvent(new Event("change")); };
+
+  function setupType(form) {
+    let lastType = null;
+    const upd = () => {
+      const t = form.asset_type.value || "action";
+      const ui = TYPE_UI[t];
+      const manual = form.manual.checked && ["autre", "obligation"].includes(t);
+      $$("[data-for]", form).forEach((el) => (el.hidden = !el.dataset.for.split(" ").includes(t)));
+      $$("[data-quote]", form).forEach((el) => (el.hidden = manual));
+      $("#manual-price", form).hidden = !manual;
+      if (t === lastType) return;
+      lastType = t;
+      $("#q-label", form).textContent = ui.q;
+      form.q.placeholder = ui.ph;
+      form.symbol.placeholder = ui.sym;
+      form.quantity.placeholder = ui.qty;
+      $("#fees-label", form).textContent = ui.fees;
+      const qf = $("#quick-field", form);
+      qf.hidden = !ui.list;
+      if (ui.list) {
+        $("#quick-label", form).textContent = "… ou choisis dans la liste";
+        form.quick_pick.innerHTML = `<option value="">${esc(ui.list[0])}</option>` + ui.list[1].map(([sym, n]) => `<option value="${esc(sym)}">${esc(n)}</option>`).join("");
+      }
+      $("[data-quote].grid2", form).style.gridTemplateColumns = ui.list ? "" : "minmax(0,1fr)";
+    };
+    form.addEventListener("change", upd);
+    upd();
+  }
+
   function setupFees(form) {
     const infoEl = $("#fees-info", form);
     const upd = () => {
       const etf = ["etf", "obligation"].includes(form.asset_type.value);
-      $("#ter-field", form).hidden = !etf;
       let q = null, pu = null, f = null, ter = null;
       try { q = numValue(form, "quantity"); pu = numValue(form, "unit_price"); f = numValue(form, "purchase_fees"); ter = numValue(form, "ter"); } catch {}
       const cur = form.currency.value, base = q && pu ? q * pu : null;
@@ -279,9 +320,8 @@ export async function renderPortfolio(root, { backend, go }) {
   }
 
   function setupStaking(form) {
-    const box = $("#stake-box", form), fields = $("#stake-fields", form), infoEl = $("#stake-info", form);
+    const fields = $("#stake-fields", form), infoEl = $("#stake-info", form);
     const upd = () => {
-      box.hidden = form.asset_type.value !== "crypto";
       fields.hidden = !form.staking.checked;
       let q = null, apy = null;
       try { q = numValue(form, "quantity"); apy = numValue(form, "staking_apy"); } catch {}
@@ -299,12 +339,7 @@ export async function renderPortfolio(root, { backend, go }) {
     const q = form.q, list = q.parentElement.querySelector("ul"), infoEl = $("#quote-info", form);
     let timer, seq = 0, lastQuery = "";
     const prevSymbol = form.symbol.value;
-    form.manual.addEventListener("change", () => {
-      const m = form.manual.checked;
-      q.disabled = m; form.symbol.disabled = m; form.crypto_pick.disabled = m;
-      $("#manual-price", form).hidden = !m;
-      if (m) { form.asset_type.value = "autre"; infoEl.textContent = ""; }
-    });
+    if (!form.symbol.value) infoEl.textContent = "Choisis un résultat pour remplir le symbole et la devise.";
     const close = () => { list.hidden = true; list.innerHTML = ""; };
     q.addEventListener("input", () => {
       clearTimeout(timer);
@@ -323,10 +358,11 @@ export async function renderPortfolio(root, { backend, go }) {
         } catch (e) { infoEl.textContent = "Recherche indisponible : " + e.message; }
       }, 250);
     });
-    form.crypto_pick.addEventListener("change", () => {
-      const s = form.crypto_pick.value;
-      const c = POPULAR_CRYPTOS.find(([x]) => x === s);
-      if (c) pick({ symbol: c[0], name: c[1], type: "crypto", exchange: "Crypto" });
+    form.quick_pick.addEventListener("change", (e) => {
+      e.stopPropagation();
+      const t = form.asset_type.value, list = TYPE_UI[t].list?.[1] ?? [];
+      const c = list.find(([x]) => x === form.quick_pick.value);
+      if (c) pick({ symbol: c[0], name: c[1], type: t, exchange: "" });
     });
     q.addEventListener("keydown", (e) => { if (e.key === "Escape" && !list.hidden) { e.stopPropagation(); e.preventDefault(); close(); } });
     async function pick(r) {
@@ -337,7 +373,7 @@ export async function renderPortfolio(root, { backend, go }) {
       if (r.isin) form.isin.value = r.isin;
       else if (looksLikeIsin(lastQuery) && isValidIsin(lastQuery.toUpperCase())) form.isin.value = lastQuery.toUpperCase();
       else if (r.symbol !== prevSymbol) form.isin.value = "";
-      if (r.type) { form.asset_type.value = r.type; form.asset_type.dispatchEvent(new Event("change", { bubbles: true })); }
+      if (r.type && r.type !== form.asset_type.value) setType(form, r.type);
       infoEl.textContent = "Récupération du cours…";
       try {
         const h = await backend.history([r.symbol], "1mo");
