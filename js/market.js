@@ -1,7 +1,17 @@
 // Calculs de portefeuille à partir des historiques de cours :
 // conversion en devise de base, alignement des dates, agrégation par groupe et total.
 import { CONFIG } from "./config.js";
-import { ymd } from "./util.js";
+import { ymd, parseYmd, today } from "./util.js";
+
+// Quantité détenue à une date (YYYY-MM-DD) : pour un actif en staking, la quantité saisie
+// grossit des récompenses estimées (APY composé quotidiennement) depuis staking_since.
+export function quantityAt(a, day = today()) {
+  const apy = Number(a.staking_apy);
+  if (!apy || !a.staking_since || day <= a.staking_since) return a.quantity;
+  const days = Math.round((parseYmd(day) - parseYmd(a.staking_since)) / 86400000);
+  return a.quantity * Math.pow(1 + apy / 100 / 365, days);
+}
+export const isStaking = (a) => Number(a.staking_apy) > 0 && !!a.staking_since;
 
 const BASE = CONFIG.BASE_CURRENCY;
 const fxSymbol = (cur) => `${cur}${BASE}=X`;
@@ -59,7 +69,8 @@ export async function loadPortfolio(backend, assets, range) {
       const p = a.manual_price ?? a.unit_price;
       prices = days.map(() => p);
     }
-    const values = prices.map((p, i) => (p == null || !fx || fx[i] == null ? null : p * a.quantity * fx[i]));
+    const qty = days.map((d) => quantityAt(a, d));
+    const values = prices.map((p, i) => (p == null || !fx || fx[i] == null ? null : p * qty[i] * fx[i]));
     const lastIdx = lastIndex(values);
     const firstIdx = values.findIndex((v) => v != null);
     const price = lastIdx >= 0 ? prices[lastIdx] : null;
@@ -67,8 +78,12 @@ export async function loadPortfolio(backend, assets, range) {
     const value = lastIdx >= 0 ? values[lastIdx] : null;
     const prevIdx = lastIndex(values, lastIdx - 1);
     result.set(a.id, {
-      values, price, currency: cur, fx: fxNow, value,
-      cost: fxNow != null ? a.unit_price * a.quantity * fxNow : null,
+      values, price, currency: cur, fx: fxNow, value, quantityNow: quantityAt(a),
+      // coût de revient = prix d'achat × quantité + frais d'achat (devise de l'actif)
+      cost: fxNow != null ? (a.unit_price * a.quantity + (Number(a.purchase_fees) || 0)) * fxNow : null,
+      fees: fxNow != null ? (Number(a.purchase_fees) || 0) * fxNow : null,
+      // frais de gestion annuels (TER) : déjà inclus dans le cours d'un ETF, affichés pour info
+      terYear: Number(a.ter) > 0 && value != null ? value * Number(a.ter) / 100 : 0,
       dayChange: prevIdx >= 0 && values[prevIdx] ? (value / values[prevIdx] - 1) * 100 : null,
       periodChange: firstIdx >= 0 && values[firstIdx] ? (value / values[firstIdx] - 1) * 100 : null,
       missing: a.symbol && !hist.series[a.symbol],

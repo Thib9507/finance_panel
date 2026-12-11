@@ -159,18 +159,20 @@ export const demoBackend = {
     if (part === "budget") return this._seedBudget(db, d);
     const g = (name) => { const id = uid(); d.groups.push({ id, name, created_at: new Date().toISOString() }); return id; };
     const gPea = g("PEA"), gTech = g("Tech US"), gRef = g("Valeurs refuges");
-    const a = (symbol, isin, name, asset_type, currency, quantity, unit_price, purchase_date, groups) => {
+    const a = (symbol, isin, name, asset_type, currency, quantity, unit_price, purchase_date, groups, stake, fees = 0, ter = null) => {
       const id = uid();
-      d.assets.push({ id, symbol, isin, name, asset_type, currency, quantity, unit_price, manual_price: null, purchase_date, notes: "", created_at: new Date().toISOString() });
+      d.assets.push({ id, symbol, isin, name, asset_type, currency, quantity, unit_price, manual_price: null, purchase_date, staking_apy: stake?.[0] ?? null, staking_since: stake?.[1] ?? null, purchase_fees: fees, ter, notes: "", created_at: new Date().toISOString() });
       groups.forEach((gid) => d.members.push({ asset_id: id, group_id: gid }));
     };
-    a("CW8.PA", "LU1681043599", "Amundi MSCI World", "etf", "EUR", 20, 480, "2024-03-12", [gPea]);
-    a("MC.PA", "FR0000121014", "LVMH", "action", "EUR", 4, 690, "2024-09-02", [gPea]);
+    a("CW8.PA", "LU1681043599", "Amundi MSCI World", "etf", "EUR", 20, 480, "2024-03-12", [gPea], null, 9.6, 0.38);
+    a("ESE.PA", "FR0011550185", "BNP Paribas Easy S&P 500", "etf", "EUR", 120, 24.5, "2024-07-01", [gPea], null, 5.88, 0.15);
+    a("MC.PA", "FR0000121014", "LVMH", "action", "EUR", 4, 690, "2024-09-02", [gPea], null, 5.52);
     a("AI.PA", "FR0000120073", "Air Liquide", "action", "EUR", 10, 165, "2023-11-20", [gPea]);
     a("AAPL", "US0378331005", "Apple", "action", "USD", 15, 190, "2024-01-15", [gTech]);
     a("NVDA", "US67066G1040", "NVIDIA", "action", "USD", 25, 95, "2024-06-03", [gTech]);
     a("GC=F", null, "Or (contrat à terme)", "matiere", "USD", 0.5, 2350, "2024-05-10", [gRef]);
     a("BTC-USD", null, "Bitcoin", "crypto", "USD", 0.05, 52000, "2024-02-01", [gRef]);
+    a("ETH-USD", null, "Ethereum (staking)", "crypto", "USD", 1.5, 2400, "2025-03-03", [gRef], [3.2, "2025-03-03"]);
     a("BZ=F", null, "Pétrole Brent", "matiere", "USD", 10, 82, "2024-04-08", []);
     save(db);
   },

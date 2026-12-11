@@ -1,0 +1,25 @@
+// Cryptos les plus connues, avec leur symbole Yahoo Finance.
+// Attention : quand le ticker est ambigu, Yahoo ajoute un numéro (ex. io.net = IO29835-USD,
+// car « IO » est une action). Vérifier le symbole sur finance.yahoo.com avant d'en ajouter.
+export const POPULAR_CRYPTOS = [
+  ["BTC-USD", "Bitcoin (BTC)"],
+  ["ETH-USD", "Ethereum (ETH)"],
+  ["XRP-USD", "XRP (XRP)"],
+  ["BNB-USD", "BNB (BNB)"],
+  ["SOL-USD", "Solana (SOL)"],
+  ["DOGE-USD", "Dogecoin (DOGE)"],
+  ["ADA-USD", "Cardano (ADA)"],
+  ["TRX-USD", "TRON (TRX)"],
+  ["AVAX-USD", "Avalanche (AVAX)"],
+  ["LINK-USD", "Chainlink (LINK)"],
+  ["TON11419-USD", "Toncoin (TON)"],
+  ["SUI20947-USD", "Sui (SUI)"],
+  ["DOT-USD", "Polkadot (DOT)"],
+  ["LTC-USD", "Litecoin (LTC)"],
+  ["XLM-USD", "Stellar (XLM)"],
+  ["SHIB-USD", "Shiba Inu (SHIB)"],
+  ["UNI7083-USD", "Uniswap (UNI)"],
+  ["ATOM-USD", "Cosmos (ATOM)"],
+  ["NEAR-USD", "NEAR Protocol (NEAR)"],
+  ["IO29835-USD", "io.net (IO)"],
+];

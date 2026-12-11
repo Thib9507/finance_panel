@@ -21,6 +21,7 @@ js/app.js                  Démarrage, écran de connexion, barre de navigation 
                            (e-mail, mot de passe, déconnexion), routage par hash
 js/util.js                 Échappement HTML, formatage (fr-FR), dates locales, modal, toast, icônes
 js/market.js               Calculs portefeuille : conversion devise, alignement des dates, sommes
+js/cryptos.js              Liste des cryptos connues (symboles Yahoo) pour la liste déroulante
 js/market-demo.js          Cours simulés déterministes pour le mode démo (PAS des cours réels)
 js/backend/index.js        Choisit le backend : Supabase si configuré, sinon démo (?demo force la démo)
 js/backend/supabase.js     Backend réel (supabase-js 2 chargé depuis jsDelivr en ESM)
@@ -60,6 +61,8 @@ Toute nouvelle fonctionnalité de données doit être ajoutée **aux deux** back
   cache dans `public.market_cache` (TTL 1 h pour le quotidien, plus long pour 5 ans / max).
 - Symboles Yahoo : actions `AAPL`, `MC.PA` (Paris), ETF `CW8.PA`, matières premières `GC=F`
   (or), `SI=F` (argent), `CL=F` (WTI), `BZ=F` (Brent), crypto `BTC-USD`, devises `USDEUR=X`.
+- Cryptos à ticker ambigu : Yahoo ajoute un numéro (io.net = `IO29835-USD`, Toncoin =
+  `TON11419-USD`, Sui = `SUI20947-USD`, Uniswap = `UNI7083-USD`).
 - Conversion en EUR : historique `{DEVISE}EUR=X` récupéré automatiquement.
 - Cotations en pence (`GBp`) / cents (`ZAc`) ramenées à l'unité principale dans la fonction.
 - Ranges acceptés : `1mo 3mo 6mo 1y` (quotidien), `5y` (hebdo), `max` (mensuel).
@@ -72,8 +75,16 @@ Toute nouvelle fonctionnalité de données doit être ajoutée **aux deux** back
 - Axe des dates = union des jours de cotation ; chaque série est complétée vers l'avant
   (dernier cours connu). Avant la première cotation : `null`.
 - Groupe / total = somme point par point, `null` tant qu'un membre n'a pas de cours.
-- Plus-value = valeur actuelle − prix d'achat × quantité, convertie au taux de change actuel.
+- Plus-value = valeur actuelle − coût de revient ; coût = prix d'achat × quantité +
+  `purchase_fees` (frais d'achat / courtage, montant total dans la devise de l'actif),
+  converti au taux de change actuel.
+- `ter` : frais de gestion annuels (%) d'un ETF / fonds / obligation. Déjà inclus dans le cours,
+  donc **non déduit** de la valeur : seulement affiché (badge + estimation €/an).
 - Actif « sans cotation » (`symbol = null`) : valeur constante = `manual_price` ou `unit_price`.
+- Staking (cryptos) : `staking_apy` (%/an) + `staking_since`. `quantity` = quantité mise en
+  staking à cette date ; `quantityAt(a, jour)` ajoute les récompenses estimées (APY composé
+  quotidiennement). Utilisé pour la valeur, le graphe et la colonne Quantité. Le coût d'achat
+  reste `unit_price × quantity` : les récompenses comptent donc en plus-value.
 - `isin` : identifiant unique international du titre, facultatif, validé (format + clé de
   contrôle Luhn, `isValidIsin`). Yahoo ne renvoie pas l'ISIN : il est rempli quand l'utilisateur
   recherche par ISIN, sinon saisi à la main. Matières premières / cryptos : pas d'ISIN.
@@ -85,6 +96,9 @@ Toute nouvelle fonctionnalité de données doit être ajoutée **aux deux** back
   (52/12, 1, 1/3, 1/12).
 - Les échéances sont calculées depuis `start_date` (jour du mois conservé, borné à la fin du
   mois) jusqu'à `end_date`. Une ligne en pause (`active = false`) ou terminée ne compte pas.
+- Catégories : texte libre en base. Le formulaire propose une liste déroulante (catégories
+  déjà utilisées dans le budget, puis suggestions du type, puis « + Nouvelle catégorie… »).
+  Le tableau « Toutes les lignes » a un filtre par catégorie.
 
 ## Base de données (Supabase)
 

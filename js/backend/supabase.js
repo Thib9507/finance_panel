@@ -74,6 +74,9 @@ export const supabaseBackend = {
       ...a,
       quantity: Number(a.quantity), unit_price: Number(a.unit_price),
       manual_price: a.manual_price == null ? null : Number(a.manual_price),
+      staking_apy: a.staking_apy == null ? null : Number(a.staking_apy),
+      purchase_fees: Number(a.purchase_fees ?? 0),
+      ter: a.ter == null ? null : Number(a.ter),
       group_ids: (asset_group_members ?? []).map((m) => m.group_id),
     }));
   },

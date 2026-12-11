@@ -64,6 +64,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .account-menu [role=menuitem]:hover, .account-menu [role=menuitem]:focus-visible { background: var(--panel); outline: none; }
 .account-menu .danger-item { color: var(--danger); }
 .account-menu hr { border: 0; border-top: 1px solid var(--rule); margin: 4px 0; width: 100%; }
+.chip.stake { background: var(--teal-soft); border-color: transparent; color: var(--teal); font-weight: 500; }
+.stake-box { border: 1px solid var(--rule); border-radius: 10px; padding: 10px 14px 12px; margin: 0; display: grid; gap: 10px; }
 td .isin { font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 .demo-strip { background: var(--teal-soft); color: var(--ink); font-size: 14px; text-align: center; padding: 6px 16px; }
 

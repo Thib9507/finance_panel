@@ -1,7 +1,8 @@
 // Page "Portefeuille" : saisie des actifs, des groupes d'actifs et vue de leur valeur actuelle.
 import { esc, money, num, pct, signCls, modal, confirmDialog, toast, fieldValue, numValue, today, $, $$, ICONS, isValidIsin, looksLikeIsin } from "../util.js";
-import { loadPortfolio } from "../market.js";
+import { loadPortfolio, quantityAt, isStaking } from "../market.js";
 import { CONFIG } from "../config.js";
+import { POPULAR_CRYPTOS } from "../cryptos.js";
 
 export const TYPES = {
   action: "Action", etf: "ETF / fonds", matiere: "Matière première", crypto: "Crypto",
@@ -30,19 +31,32 @@ export async function renderPortfolio(root, { backend, go }) {
   const info = (a) => prices?.assets.get(a.id);
 
   function totals(list) {
-    let value = 0, cost = 0, prev = 0, ok = true;
+    let value = 0, cost = 0, prev = 0, fees = 0, ter = 0, ok = true;
     for (const a of list) {
       const p = info(a);
       if (!p || p.value == null) { ok = false; continue; }
       value += p.value;
       cost += p.cost ?? 0;
+      fees += p.fees ?? 0;
+      ter += p.terYear ?? 0;
       prev += p.dayChange != null ? p.value / (1 + p.dayChange / 100) : p.value;
     }
-    return { value, cost, pl: value - cost, plPct: cost ? (value / cost - 1) * 100 : null, day: value - prev, dayPct: prev ? (value / prev - 1) * 100 : null, ok };
+    return { value, cost, fees, ter, pl: value - cost, plPct: cost ? (value / cost - 1) * 100 : null, day: value - prev, dayPct: prev ? (value / prev - 1) * 100 : null, ok };
+  }
+
+  function stakingIncome() {
+    let year = 0, n = 0;
+    for (const a of assets.filter(isStaking)) {
+      const p = info(a);
+      n++;
+      if (p?.value != null) year += p.value * (Number(a.staking_apy) / 100);
+    }
+    return { year, n };
   }
 
   function paint() {
     const t = totals(assets);
+    const st = stakingIncome();
     const loading = !prices && assets.length;
     const shown = filter ? assets.filter((a) => a.group_ids.includes(filter)) : assets;
     root.innerHTML = `
@@ -61,6 +75,10 @@ export async function renderPortfolio(root, { backend, go }) {
           <div class="sub muted">${assets.length} actif${assets.length > 1 ? "s" : ""} · ${groups.length} groupe${groups.length > 1 ? "s" : ""}</div></div>
         <div class="figure"><div class="label">Plus-value latente</div><div class="value ${signCls(t.pl)}">${loading ? "…" : (t.pl >= 0 ? "+" : "") + money(t.pl, BASE)}</div>
           <div class="sub ${signCls(t.pl)}">${loading ? "&nbsp;" : pct(t.plPct)}</div></div>
+        ${t.fees || t.ter ? `<div class="figure"><div class="label">Frais</div><div class="value">${loading ? "…" : money(t.fees, BASE)}</div>
+          <div class="sub muted">${loading ? "&nbsp;" : `de frais d'achat payés${t.ter ? ` · frais de gestion ETF ≈ ${money(t.ter, BASE)}/an` : ""}`}</div></div>` : ""}
+        ${st.n ? `<div class="figure"><div class="label">Récompenses de staking</div><div class="value up">${loading ? "…" : "+" + money(st.year, BASE)}</div>
+          <div class="sub muted">par an au cours actuel · ${st.n} actif${st.n > 1 ? "s" : ""} en staking</div></div>` : ""}
       </div>` : ""}
 
       <section>
@@ -98,10 +116,10 @@ export async function renderPortfolio(root, { backend, go }) {
         const plPct = p?.cost ? (p.value / p.cost - 1) * 100 : null;
         const chips = a.group_ids.map((gid) => groups.find((g) => g.id === gid)).filter(Boolean).map((g) => `<span class="chip">${esc(g.name)}</span>`).join(" ");
         return `<tr>
-          <td><div class="name">${esc(a.name)}</div><div class="sym">${a.symbol ? esc(a.symbol) : "Sans cotation"}${a.isin ? ` · <span class="isin" title="Code ISIN">ISIN ${esc(a.isin)}</span>` : ""}${chips ? " · " + chips : ""}</div></td>
+          <td><div class="name">${esc(a.name)}</div><div class="sym">${Number(a.ter) > 0 ? `<span class="chip" title="Frais de gestion annuels (TER), déjà inclus dans le cours">TER ${esc(num(Number(a.ter), 2))} %</span> ` : ""}${isStaking(a) ? `<span class="chip stake" title="Rendement annuel du staking">Staking ${esc(num(Number(a.staking_apy), 2))} %</span> ` : ""}${a.symbol ? esc(a.symbol) : "Sans cotation"}${a.isin ? ` · <span class="isin" title="Code ISIN">ISIN ${esc(a.isin)}</span>` : ""}${chips ? " · " + chips : ""}</div></td>
           <td>${esc(TYPES[a.asset_type] ?? a.asset_type)}</td>
-          <td class="num">${num(a.quantity, 8)}</td>
-          <td class="num">${money(a.unit_price, a.currency)}</td>
+          <td class="num">${isStaking(a) ? `${num(quantityAt(a), 6)}<br><small class="up" title="Quantité initiale ${esc(num(a.quantity, 8))}, récompenses estimées depuis le ${esc(a.staking_since)}">+${esc(num(quantityAt(a) - a.quantity, 6))} staking</small>` : num(a.quantity, 8)}</td>
+          <td class="num">${money(a.unit_price, a.currency)}${Number(a.purchase_fees) ? `<br><small class="muted" title="Frais d'achat inclus dans le coût de revient">+ ${esc(money(Number(a.purchase_fees), a.currency))} frais</small>` : ""}</td>
           <td class="num">${!prices ? "…" : p?.missing ? `<span class="down" title="Symbole introuvable">indispo.</span>` : money(p?.price, p?.currency ?? a.currency)}</td>
           <td class="num"><b>${!prices ? "…" : money(p?.value, BASE)}</b></td>
           <td class="num ${signCls(pl)}">${!prices ? "…" : pl == null ? "—" : `${pl >= 0 ? "+" : ""}${money(pl, BASE)}<br><small>${pct(plPct)}</small>`}</td>
@@ -149,7 +167,8 @@ export async function renderPortfolio(root, { backend, go }) {
   // ---------- Formulaire actif ----------
   async function editAsset(a) {
     const isNew = !a;
-    a ??= { symbol: "", isin: "", name: "", asset_type: "action", currency: BASE, quantity: "", unit_price: "", manual_price: null, purchase_date: today(), notes: "", group_ids: [] };
+    a ??= { symbol: "", isin: "", name: "", asset_type: "action", currency: BASE, quantity: "", unit_price: "", manual_price: null, purchase_date: today(), staking_apy: null, staking_since: null, purchase_fees: 0, ter: null, notes: "", group_ids: [] };
+    const staked = isStaking(a);
     const manual = !isNew && !a.symbol;
     const saved = await modal({
       title: isNew ? "Ajouter un actif" : "Modifier l'actif",
@@ -159,6 +178,11 @@ export async function renderPortfolio(root, { backend, go }) {
         <label class="field suggest"><span>Rechercher un titre, une matière première, une crypto…</span>
           <input type="search" name="q" placeholder="ex. Apple, LVMH, FR0000121014, or, pétrole, bitcoin" autocomplete="off" ${manual ? "disabled" : ""}>
           <ul role="listbox" hidden></ul></label>
+        <label class="field"><span>… ou choisis une crypto connue</span>
+          <select name="crypto_pick" ${manual ? "disabled" : ""}>
+            <option value="">Liste des cryptos les plus connues</option>
+            ${POPULAR_CRYPTOS.map(([s, n]) => `<option value="${esc(s)}">${esc(n)}</option>`).join("")}
+          </select></label>
         <label class="small" style="display:flex;gap:10px;align-items:center;min-height:36px"><input type="checkbox" name="manual" ${manual ? "checked" : ""}> Actif sans cotation (livret, immobilier, objet…) : valeur saisie à la main</label>
         <div class="grid3">
           <label class="field"><span>Symbole (ticker)</span><input type="text" name="symbol" value="${esc(a.symbol ?? "")}" placeholder="AAPL, MC.PA, GC=F" ${manual ? "disabled" : ""}></label>
@@ -177,10 +201,24 @@ export async function renderPortfolio(root, { backend, go }) {
           <label class="field"><span>Prix d'achat unitaire</span><input type="text" inputmode="decimal" name="unit_price" value="${esc(a.unit_price)}" required placeholder="dans la devise"></label>
           <label class="field" id="manual-price" ${manual ? "" : "hidden"}><span>Valeur unitaire actuelle</span><input type="text" inputmode="decimal" name="manual_price" value="${esc(a.manual_price ?? "")}" placeholder="vide = prix d'achat"></label>
         </div>
+        <div class="grid3">
+          <label class="field"><span>Frais d'achat (courtage)</span><input type="text" inputmode="decimal" name="purchase_fees" value="${esc(Number(a.purchase_fees) || "")}" placeholder="total, dans la devise"></label>
+          <label class="field" id="ter-field" ${["etf", "obligation"].includes(a.asset_type) ? "" : "hidden"}><span>Frais de gestion annuels (TER, %)</span><input type="text" inputmode="decimal" name="ter" value="${esc(a.ter ?? "")}" placeholder="ex. 0,38"></label>
+          <p class="small muted" id="fees-info" style="align-self:end"></p>
+        </div>
+        <fieldset class="stake-box" id="stake-box" ${a.asset_type === "crypto" ? "" : "hidden"}>
+          <label class="small" style="display:flex;gap:10px;align-items:center;min-height:36px;font-weight:500"><input type="checkbox" name="staking" ${staked ? "checked" : ""}> Cette crypto est en staking</label>
+          <div class="grid3" id="stake-fields" ${staked ? "" : "hidden"}>
+            <label class="field"><span>Rendement annuel (APY, %)</span><input type="text" inputmode="decimal" name="staking_apy" value="${esc(a.staking_apy ?? "")}" placeholder="ex. 3,5"></label>
+            <label class="field"><span>En staking depuis le</span><input type="date" name="staking_since" value="${esc(a.staking_since ?? a.purchase_date ?? today())}"></label>
+            <p class="small muted" id="stake-info" style="align-self:end"></p>
+          </div>
+          <p class="small muted">La quantité saisie est celle mise en staking à cette date. Les récompenses sont estimées (intérêts composés chaque jour) et ajoutées à la quantité et au graphe.</p>
+        </fieldset>
         ${groups.length ? `<fieldset style="border:0;padding:0;margin:0"><legend class="small" style="font-weight:500;margin-bottom:6px">Groupes</legend>
           <div class="checks">${groups.map((g) => `<label><input type="checkbox" name="groups" value="${esc(g.id)}" ${a.group_ids.includes(g.id) ? "checked" : ""}> ${esc(g.name)}</label>`).join("")}</div></fieldset>` : ""}
         <label class="field"><span>Notes</span><textarea name="notes" maxlength="1000">${esc(a.notes ?? "")}</textarea></label>`,
-      onOpen: (form) => setupSearch(form),
+      onOpen: (form) => { setupSearch(form); setupStaking(form); setupFees(form); },
       onSubmit: async (form) => {
         const isManual = form.manual.checked;
         const row = {
@@ -194,14 +232,27 @@ export async function renderPortfolio(root, { backend, go }) {
           unit_price: numValue(form, "unit_price"),
           manual_price: isManual ? numValue(form, "manual_price") : null,
           purchase_date: fieldValue(form, "purchase_date") || null,
+          staking_apy: null,
+          staking_since: null,
+          purchase_fees: numValue(form, "purchase_fees") ?? 0,
+          ter: ["etf", "obligation"].includes(form.asset_type.value) ? numValue(form, "ter") : null,
           notes: fieldValue(form, "notes"),
         };
+        if (form.asset_type.value === "crypto" && form.staking.checked) {
+          row.staking_apy = numValue(form, "staking_apy");
+          row.staking_since = fieldValue(form, "staking_since") || null;
+          if (!row.staking_apy || row.staking_apy <= 0 || row.staking_apy > 1000) throw new Error("Indique un rendement de staking entre 0 et 1000 %.");
+          if (!row.staking_since) throw new Error("Indique la date de début du staking.");
+          if (row.staking_since > today()) throw new Error("La date de début du staking ne peut pas être dans le futur.");
+        }
         if (!row.name) throw new Error("Donne un nom à l'actif.");
         if (!isManual && !row.symbol) throw new Error("Indique un symbole (ou coche « Actif sans cotation »).");
         if (row.symbol && !/^[A-Z0-9.\-=^]{1,32}$/.test(row.symbol)) throw new Error("Symbole invalide.");
         if (row.isin && !isValidIsin(row.isin)) throw new Error("Code ISIN invalide : 12 caractères, ex. FR0000121014 (vérifie le dernier chiffre).");
         if (row.quantity == null || row.quantity < 0) throw new Error("Quantité invalide.");
         if (row.unit_price == null || row.unit_price < 0) throw new Error("Prix d'achat invalide.");
+        if (row.purchase_fees < 0) throw new Error("Frais d'achat invalides.");
+        if (row.ter != null && (row.ter < 0 || row.ter > 10)) throw new Error("Le TER doit être compris entre 0 et 10 %.");
         const groupIds = $$("input[name=groups]:checked", form).map((c) => c.value);
         await backend.saveAsset(row, groupIds);
         return true;
@@ -210,13 +261,47 @@ export async function renderPortfolio(root, { backend, go }) {
     if (saved) { toast(isNew ? "Actif ajouté" : "Actif modifié"); reload(); }
   }
 
+  function setupFees(form) {
+    const infoEl = $("#fees-info", form);
+    const upd = () => {
+      const etf = ["etf", "obligation"].includes(form.asset_type.value);
+      $("#ter-field", form).hidden = !etf;
+      let q = null, pu = null, f = null, ter = null;
+      try { q = numValue(form, "quantity"); pu = numValue(form, "unit_price"); f = numValue(form, "purchase_fees"); ter = numValue(form, "ter"); } catch {}
+      const cur = form.currency.value, base = q && pu ? q * pu : null;
+      const parts = [];
+      if (base && f) parts.push(`Coût de revient : ${money(base + f, cur)} (frais ${num((f / base) * 100, 2)} %)`);
+      if (etf && base && ter) parts.push(`TER ≈ ${money(base * ter / 100, cur)}/an, déjà déduit du cours`);
+      infoEl.textContent = parts.join(". ");
+    };
+    ["change", "input"].forEach((ev) => form.addEventListener(ev, upd));
+    upd();
+  }
+
+  function setupStaking(form) {
+    const box = $("#stake-box", form), fields = $("#stake-fields", form), infoEl = $("#stake-info", form);
+    const upd = () => {
+      box.hidden = form.asset_type.value !== "crypto";
+      fields.hidden = !form.staking.checked;
+      let q = null, apy = null;
+      try { q = numValue(form, "quantity"); apy = numValue(form, "staking_apy"); } catch {}
+      const since = fieldValue(form, "staking_since");
+      if (q && apy && since) {
+        const now = quantityAt({ quantity: q, staking_apy: apy, staking_since: since });
+        infoEl.textContent = `Aujourd'hui : environ ${num(now, 6)} (+${num(now - q, 6)}).`;
+      } else infoEl.textContent = "";
+    };
+    ["change", "input"].forEach((ev) => form.addEventListener(ev, upd));
+    upd();
+  }
+
   function setupSearch(form) {
     const q = form.q, list = q.parentElement.querySelector("ul"), infoEl = $("#quote-info", form);
     let timer, seq = 0, lastQuery = "";
     const prevSymbol = form.symbol.value;
     form.manual.addEventListener("change", () => {
       const m = form.manual.checked;
-      q.disabled = m; form.symbol.disabled = m;
+      q.disabled = m; form.symbol.disabled = m; form.crypto_pick.disabled = m;
       $("#manual-price", form).hidden = !m;
       if (m) { form.asset_type.value = "autre"; infoEl.textContent = ""; }
     });
@@ -238,6 +323,11 @@ export async function renderPortfolio(root, { backend, go }) {
         } catch (e) { infoEl.textContent = "Recherche indisponible : " + e.message; }
       }, 250);
     });
+    form.crypto_pick.addEventListener("change", () => {
+      const s = form.crypto_pick.value;
+      const c = POPULAR_CRYPTOS.find(([x]) => x === s);
+      if (c) pick({ symbol: c[0], name: c[1], type: "crypto", exchange: "Crypto" });
+    });
     q.addEventListener("keydown", (e) => { if (e.key === "Escape" && !list.hidden) { e.stopPropagation(); e.preventDefault(); close(); } });
     async function pick(r) {
       close();
@@ -247,7 +337,7 @@ export async function renderPortfolio(root, { backend, go }) {
       if (r.isin) form.isin.value = r.isin;
       else if (looksLikeIsin(lastQuery) && isValidIsin(lastQuery.toUpperCase())) form.isin.value = lastQuery.toUpperCase();
       else if (r.symbol !== prevSymbol) form.isin.value = "";
-      if (r.type) form.asset_type.value = r.type;
+      if (r.type) { form.asset_type.value = r.type; form.asset_type.dispatchEvent(new Event("change", { bubbles: true })); }
       infoEl.textContent = "Récupération du cours…";
       try {
         const h = await backend.history([r.symbol], "1mo");

@@ -50,7 +50,8 @@ export function occurrences(b, from, to) {
 }
 
 export async function renderBudget(root, { backend }) {
-  let items = [], tab = "all", query = "";
+  let items = [], tab = "all", query = "", catFilter = "";
+  const usedCategories = () => [...new Set(items.map((b) => b.category))].sort((a, b) => a.localeCompare(b, "fr"));
 
   async function reload() { items = await backend.listBudget(); paint(); }
 
@@ -78,6 +79,7 @@ export async function renderBudget(root, { backend }) {
 
     const filtered = items
       .filter((b) => tab === "all" || b.kind === tab)
+      .filter((b) => !catFilter || b.category === catFilter)
       .filter((b) => !query || (b.label + " " + b.category).toLowerCase().includes(query.toLowerCase()))
       .sort((a, b) => (a.kind === b.kind ? monthly(b) - monthly(a) : Object.keys(KINDS).indexOf(a.kind) - Object.keys(KINDS).indexOf(b.kind)));
 
@@ -131,6 +133,10 @@ export async function renderBudget(root, { backend }) {
           <div class="seg" role="group" aria-label="Type">
             ${[["all", "Tout"], ...Object.entries(KINDS).map(([k, v]) => [k, v.many])].map(([k, l]) => `<button type="button" data-tab="${k}" aria-pressed="${tab === k}">${esc(l)}</button>`).join("")}
           </div>
+          <select id="cat-filter" aria-label="Filtrer par catégorie" style="width:auto">
+            <option value="">Toutes les catégories</option>
+            ${usedCategories().map((c) => `<option value="${esc(c)}" ${c === catFilter ? "selected" : ""}>${esc(c)}</option>`).join("")}
+          </select>
           <input type="search" id="q" placeholder="Rechercher…" value="${esc(query)}" aria-label="Rechercher une ligne">
         </div>
         <div class="scroll"><table class="stack">
@@ -163,6 +169,7 @@ export async function renderBudget(root, { backend }) {
     $$("[data-add]", root).forEach((b) => b.addEventListener("click", () => edit(null, b.dataset.add)));
     $("#seed", root)?.addEventListener("click", async () => { await backend.seedExample("budget"); toast("Exemple chargé"); reload(); });
     $$("[data-tab]", root).forEach((b) => b.addEventListener("click", () => { tab = b.dataset.tab; paint(); }));
+    $("#cat-filter", root)?.addEventListener("change", (e) => { catFilter = e.target.value; paint(); });
     const q = $("#q", root);
     q?.addEventListener("input", () => { query = q.value; const pos = q.selectionStart; paint(); const nq = $("#q", root); nq.focus(); nq.setSelectionRange(pos, pos); });
     $$("[data-edit]", root).forEach((b) => b.addEventListener("click", () => edit(items.find((x) => x.id === b.dataset.edit))));
@@ -181,7 +188,16 @@ export async function renderBudget(root, { backend }) {
   async function edit(it, kind) {
     const isNew = !it;
     it ??= { kind, label: "", amount: "", frequency: "monthly", category: CATEGORIES[kind][0], start_date: today(), end_date: null, active: true, notes: "" };
-    const catOptions = (k, cur) => [...new Set([...CATEGORIES[k], ...items.filter((x) => x.kind === k).map((x) => x.category), cur].filter(Boolean))];
+    // Liste déroulante : catégories déjà créées dans le budget, puis suggestions du type choisi
+    const catSelect = (k, cur) => {
+      const used = usedCategories();
+      if (cur && !used.includes(cur)) used.push(cur);
+      const sugg = CATEGORIES[k].filter((c) => !used.includes(c));
+      const opt = (c) => `<option value="${esc(c)}" ${c === cur ? "selected" : ""}>${esc(c)}</option>`;
+      return (used.length ? `<optgroup label="Tes catégories">${used.map(opt).join("")}</optgroup>` : "")
+        + (sugg.length ? `<optgroup label="Suggestions">${sugg.map(opt).join("")}</optgroup>` : "")
+        + `<option value="__new">+ Nouvelle catégorie…</option>`;
+    };
     const saved = await modal({
       title: isNew ? KINDS[it.kind].add : `Modifier : ${it.label}`,
       submitLabel: isNew ? "Ajouter" : "Enregistrer",
@@ -194,8 +210,10 @@ export async function renderBudget(root, { backend }) {
           <label class="field"><span>Montant (${BASE})</span><input type="text" inputmode="decimal" name="amount" value="${esc(it.amount)}" required placeholder="ex. 13,49"></label>
           <label class="field"><span>Fréquence</span><select name="frequency">${Object.entries(FREQ).map(([k, v]) => `<option value="${k}" ${it.frequency === k ? "selected" : ""}>${v}</option>`).join("")}</select></label>
         </div>
-        <label class="field"><span>Catégorie</span><input type="text" name="category" list="cat-list" value="${esc(it.category)}" maxlength="60" required>
-          <datalist id="cat-list">${catOptions(it.kind, it.category).map((c) => `<option value="${esc(c)}">`).join("")}</datalist></label>
+        <div class="grid2">
+          <label class="field"><span>Catégorie</span><select name="category">${catSelect(it.kind, it.category)}</select></label>
+          <label class="field" id="new-cat" hidden><span>Nom de la nouvelle catégorie</span><input type="text" name="category_new" maxlength="60" placeholder="ex. Animaux, Épargne"></label>
+        </div>
         <div class="grid2">
           <label class="field"><span>Première échéance</span><input type="date" name="start_date" value="${esc(it.start_date)}" required></label>
           <label class="field"><span>Fin (facultatif)</span><input type="date" name="end_date" value="${esc(it.end_date ?? "")}"></label>
@@ -209,9 +227,16 @@ export async function renderBudget(root, { backend }) {
         };
         form.amount.addEventListener("input", upd);
         form.frequency.addEventListener("change", upd);
+        const syncNew = () => {
+          const isNewCat = form.category.value === "__new";
+          $("#new-cat", form).hidden = !isNewCat;
+          if (isNewCat) form.category_new.focus();
+        };
+        form.category.addEventListener("change", syncNew);
         form.kind.addEventListener("change", () => {
-          $("#cat-list", form).innerHTML = catOptions(form.kind.value).map((c) => `<option value="${esc(c)}">`).join("");
-          if (isNew) form.category.value = CATEGORIES[form.kind.value][0];
+          const keep = form.category.value;
+          form.category.innerHTML = catSelect(form.kind.value, isNew ? CATEGORIES[form.kind.value][0] : keep === "__new" ? "" : keep);
+          syncNew();
         });
         upd();
       },
@@ -222,13 +247,14 @@ export async function renderBudget(root, { backend }) {
           label: fieldValue(form, "label"),
           amount: numValue(form, "amount"),
           frequency: form.frequency.value,
-          category: fieldValue(form, "category") || "Autre",
+          category: form.category.value === "__new" ? fieldValue(form, "category_new") : form.category.value,
           start_date: fieldValue(form, "start_date"),
           end_date: fieldValue(form, "end_date") || null,
           active: it.active,
           notes: fieldValue(form, "notes"),
         };
         if (!row.label) throw new Error("Indique un libellé.");
+        if (!row.category) throw new Error("Donne un nom à la nouvelle catégorie.");
         if (row.amount == null || row.amount < 0) throw new Error("Montant invalide.");
         if (!row.start_date) throw new Error("Indique la date de première échéance.");
         if (row.end_date && row.end_date < row.start_date) throw new Error("La date de fin doit être après la première échéance.");
