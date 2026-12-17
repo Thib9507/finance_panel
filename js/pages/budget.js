@@ -86,11 +86,11 @@ export async function renderBudget(root, { backend }) {
     root.innerHTML = `
       <div class="page-head">
         <div><h1>Budget</h1><p>Tes revenus, abonnements et charges récurrentes, ramenés à un mois pour voir ce qu'il te reste vraiment.</p></div>
-        <div class="actions">
+        ${items.length ? `<div class="actions">
           <button class="btn" data-add="income">${KINDS.income.add}</button>
           <button class="btn" data-add="expense">${KINDS.expense.add}</button>
           <button class="btn primary" data-add="subscription">${KINDS.subscription.add}</button>
-        </div>
+        </div>` : ""}
       </div>
       ${items.length ? `
       <div class="figures">
@@ -160,7 +160,7 @@ export async function renderBudget(root, { backend }) {
         </table></div>
       </section>` : `
       <div class="empty"><h3>Ton budget est vide</h3><p>Commence par ton salaire, puis ajoute tes abonnements (streaming, téléphone, salle de sport…) et tes charges fixes.</p>
-        <div class="actions"><button class="btn primary" data-add="income">${KINDS.income.add}</button><button class="btn" data-add="subscription">${KINDS.subscription.add}</button>
+        <div class="actions"><button class="btn primary" data-add="income">${KINDS.income.add}</button><button class="btn" data-add="subscription">${KINDS.subscription.add}</button><button class="btn" data-add="expense">${KINDS.expense.add}</button>
         ${backend.mode === "demo" ? `<button class="btn" id="seed">Charger un exemple</button>` : ""}</div></div>`}`;
     bind();
   }

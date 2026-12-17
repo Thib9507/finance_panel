@@ -1,8 +1,9 @@
 // Page "Suivi des cours" : graphe de l'évolution du portefeuille, des groupes et des actifs,
 // avec des cases à cocher sous le graphe pour choisir ce qui est affiché.
 import { esc, money, pct, signCls, $, $$, parseYmd } from "../util.js";
-import { loadPortfolio, sumSeries, toPerformance, seriesStats } from "../market.js";
+import { loadPortfolio, sumSeries, seriesStats, flowFreePerf } from "../market.js";
 import { CONFIG } from "../config.js";
+import { applyOrders } from "../positions.js";
 
 const BASE = CONFIG.BASE_CURRENCY;
 const RANGES = [["1mo", "1 mois"], ["3mo", "3 mois"], ["6mo", "6 mois"], ["1y", "1 an"], ["5y", "5 ans"], ["max", "Max"]];
@@ -35,7 +36,10 @@ export async function renderTracking(root, { backend, go }) {
   let firstVisit = !prefs.selected;
   let groups = [], assets = [], data = null, chart = null, seq = 0;
 
-  [groups, assets] = await Promise.all([backend.listGroups(), backend.listAssets()]);
+  let entries;
+  [groups, assets, entries] = await Promise.all([backend.listGroups(), backend.listAssets(), backend.listAccountEntries().catch(() => [])]);
+  // Quantités réelles dans le temps pour les actifs reliés à des ordres d'achat / vente
+  assets = applyOrders(assets, entries);
 
   if (!assets.length) {
     root.innerHTML = `<div class="page-head"><div><h1>Suivi des cours</h1></div></div>
@@ -47,23 +51,24 @@ export async function renderTracking(root, { backend, go }) {
   // Toutes les séries possibles, avec une couleur attachée à l'entité (pas au rang)
   function buildSeries() {
     const n = data.days.length;
-    const out = [{ key: "total", kind: "total", label: "Portefeuille total", values: sumSeries(assets.map((a) => data.assets.get(a.id).values), n) }];
+    const fp = (list) => flowFreePerf(list.map((a) => data.assets.get(a.id)), n);
+    const out = [{ key: "total", kind: "total", label: "Portefeuille total", values: sumSeries(assets.map((a) => data.assets.get(a.id).values), n), ...fp(assets) }];
     let slot = 0;
     for (const g of groups) {
       const members = assets.filter((a) => a.group_ids.includes(g.id));
       out.push({ key: "g:" + g.id, kind: "group", label: g.name, sub: `${members.length} actif${members.length > 1 ? "s" : ""}`, slot: slot++,
-        values: members.length ? sumSeries(members.map((a) => data.assets.get(a.id).values), n) : Array(n).fill(null) });
+        values: members.length ? sumSeries(members.map((a) => data.assets.get(a.id).values), n) : Array(n).fill(null), ...fp(members) });
     }
     for (const a of assets) {
       const d = data.assets.get(a.id);
-      out.push({ key: "a:" + a.id, kind: "asset", label: a.name, sub: a.symbol ?? "manuel", slot: slot++, values: d.values, missing: d.missing });
+      out.push({ key: "a:" + a.id, kind: "asset", label: a.name, sub: a.symbol ?? "manuel", slot: slot++, values: d.values, missing: d.missing, ...fp([a]) });
     }
     return out;
   }
 
   root.innerHTML = `
     <div class="page-head">
-      <div><h1>Suivi des cours</h1><p>Valeur de tes positions actuelles (quantités du portefeuille × cours, convertis en ${BASE}). Coche ci-dessous ce que tu veux voir.</p></div>
+      <div><h1>Suivi des cours</h1><p>Valeur de tes positions dans le temps (quantités réellement détenues chaque jour d'après tes achats et ventes, × cours, convertis en ${BASE}). Les pourcentages mesurent la performance des cours, sans compter l'argent ajouté ou retiré. Coche ci-dessous ce que tu veux voir.</p></div>
     </div>
     <div class="figures" id="figs"></div>
     <div class="toolbar">
@@ -114,16 +119,19 @@ export async function renderTracking(root, { backend, go }) {
     }
     const dark = isDark();
     const t = seriesStats(all[0].values);
+    // Variation = performance des cours, sans compter l'argent ajouté (achats) ou retiré (ventes)
+    const lastOf = (arr) => { for (let i = arr.length - 1; i >= 0; i--) if (arr[i] != null) return arr[i]; return null; };
+    const chg = (s) => lastOf(s.perf);
 
     // Chiffres clés de la période
-    const assetStats = all.filter((s) => s.kind === "asset").map((s) => ({ s, st: seriesStats(s.values) })).filter((x) => x.st.change != null);
+    const assetStats = all.filter((s) => s.kind === "asset").map((s) => ({ s, st: { change: chg(s) } })).filter((x) => x.st.change != null);
     assetStats.sort((a, b) => b.st.change - a.st.change);
     const best = assetStats[0], worst = assetStats[assetStats.length - 1];
     const rl = RANGES.find(([k]) => k === range)[1].toLowerCase();
     $("#figs", root).innerHTML = `
       <div class="figure"><div class="label">Valeur du portefeuille</div><div class="value">${money(t.last, BASE)}</div><div class="sub muted">au ${esc(new Date(parseYmd(data.days[data.days.length - 1])).toLocaleDateString("fr-FR", { day: "numeric", month: "long" }))}</div></div>
-      <div class="figure"><div class="label">Variation sur ${esc(rl)}</div><div class="value ${signCls(t.delta)}">${t.delta == null ? "—" : (t.delta >= 0 ? "+" : "") + money(t.delta, BASE)}</div><div class="sub ${signCls(t.change)}">${pct(t.change)}</div></div>
-      ${best ? `<div class="figure"><div class="label">Meilleur actif</div><div class="value up" style="font-size:24px">${pct(best.st.change)}</div><div class="sub">${esc(best.s.label)}</div></div>` : ""}
+      <div class="figure"><div class="label">Variation sur ${esc(rl)}</div><div class="value ${signCls(all[0].pnl)}">${(all[0].pnl >= 0 ? "+" : "") + money(all[0].pnl, BASE)}</div><div class="sub"><span class="${signCls(chg(all[0]))}">${pct(chg(all[0]))}</span> <span class="muted">hors achats et ventes</span></div></div>
+      ${best ? `<div class="figure"><div class="label">Meilleur actif</div><div class="value ${signCls(best.st.change)}" style="font-size:24px">${pct(best.st.change)}</div><div class="sub">${esc(best.s.label)}</div></div>` : ""}
       ${worst && worst !== best ? `<div class="figure"><div class="label">Moins bon actif</div><div class="value ${signCls(worst.st.change)}" style="font-size:24px">${pct(worst.st.change)}</div><div class="sub">${esc(worst.s.label)}</div></div>` : ""}`;
 
     // Liste à cocher
@@ -135,7 +143,7 @@ export async function renderTracking(root, { backend, go }) {
           <input type="checkbox" data-key="${esc(s.key)}" ${selected.has(s.key) ? "checked" : ""}>
           <span class="lbl"><span class="swatch" style="background:${colorOf(s, dark)};${dashOf(s).length ? `background:repeating-linear-gradient(90deg,${colorOf(s, dark)} 0 ${dashOf(s)[0]}px,transparent ${dashOf(s)[0]}px ${dashOf(s)[0] + dashOf(s)[1]}px)` : ""}"></span>${esc(s.label)}${s.sub ? `<small>${esc(s.sub)}</small>` : ""}${s.missing ? ` <small class="down">cours indisponible</small>` : ""}</span>
           <span class="v">${money(st.last, BASE)}</span>
-          <span class="c ${signCls(st.change)}">${pct(st.change)}</span>
+          <span class="c ${signCls(chg(s))}">${pct(chg(s))}</span>
         </label>`;
       }).join("")}</div>` : "";
     $("#series", root).innerHTML =
@@ -164,7 +172,7 @@ export async function renderTracking(root, { backend, go }) {
     const labels = data.days;
     const datasets = shown.map((s) => ({
       label: s.label,
-      data: mode === "perf" ? toPerformance(s.values) : s.values,
+      data: mode === "perf" ? s.perf : s.values,
       borderColor: colorOf(s, dark),
       backgroundColor: colorOf(s, dark),
       borderWidth: s.kind === "total" ? 2.5 : s.kind === "group" ? 2 : 1.5,

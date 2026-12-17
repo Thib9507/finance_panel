@@ -17,11 +17,21 @@ Edge Function qui récupère les cours de marché. L'interface est entièrement 
 index.html                 Coquille HTML : polices, Chart.js (vendor), js/app.js en module
 css/style.css              Tout le style (thème clair/sombre via light-dark(), responsive)
 js/config.js               URL + clé publique Supabase, devise de base (EUR). Vide => mode démo
-js/app.js                  Démarrage, écran de connexion, barre de navigation + menu « Compte »
-                           (e-mail, mot de passe, déconnexion), routage par hash
+js/app.js                  Démarrage, écran de connexion, barre de navigation (pastille de version,
+                           menu « Paramètres » : e-mail, mot de passe, export Excel, déconnexion), routage par hash
+js/version.js              VERSION affichée dans la barre : à incrémenter à chaque commit
+                           (fonctionnalité => mineure, correctif seul => patch)
+js/accounts.js             Calculs « Comptes » : types de comptes, taux d'impôt par défaut, plus-values
+js/brokers.js              Courtiers et plateformes crypto, offres et grilles de frais (computeFee)
+js/positions.js            Positions recalculées depuis les ordres (PMP) : applyOrders, enrichEntries
+js/trade.js                Formulaire d'ordre partagé (Acheter / Vendre du portefeuille, ordres des Comptes)
+js/xlsx.js                 Générateur .xlsx sans dépendance (ZIP « stocké » + SpreadsheetML)
+js/xlsx-read.js            Lecteur .xlsx (DecompressionStream) et CSV, conversions toNum / toDate
+js/export.js               Export Excel « photo » de toutes les données (menu Paramètres)
+js/import.js               Import Excel/CSV : restauration d'un export, ou fichier perso → actifs
 js/util.js                 Échappement HTML, formatage (fr-FR), dates locales, modal, toast, icônes
 js/market.js               Calculs portefeuille : conversion devise, alignement des dates, sommes
-js/cryptos.js              Listes rapides du formulaire : cryptos, matières premières, devises (symboles Yahoo)
+js/cryptos.js              Liste rapide des cryptos du formulaire (symboles Yahoo)
 js/market-demo.js          Cours simulés déterministes pour le mode démo (PAS des cours réels)
 js/backend/index.js        Choisit le backend : Supabase si configuré, sinon démo (?demo force la démo)
 js/backend/supabase.js     Backend réel (supabase-js 2 chargé depuis jsDelivr en ESM)
@@ -30,13 +40,14 @@ js/pages/auth.js           Connexion / création de compte / mot de passe oubli�
 js/pages/portfolio.js      Page « Portefeuille » : actifs, groupes, valeur et plus-values
 js/pages/tracking.js       Page « Suivi des cours » : graphe Chart.js + cases à cocher
 js/pages/budget.js         Page « Budget » : revenus, abonnements, charges, échéances
+js/pages/accounts.js       Page « Comptes » : comptes, ordres + frais, retraits, impôts par année
 vendor/chart-4.5.1.umd.min.js  Chart.js vendored (licence MIT dans vendor/chart-LICENSE.md)
 supabase/migrations/       Schéma SQL + RLS (à appliquer dans l'ordre)
 supabase/functions/market-data/index.ts  Edge Function proxy des cours (Yahoo Finance)
 ```
 
 Pas de build, pas de framework, pas de npm : des modules ES servis tels quels.
-Routes : `#portefeuille` (défaut), `#suivi`, `#budget`.
+Routes : `#portefeuille` (défaut), `#suivi`, `#comptes`, `#budget`.
 
 ### Interface d'un backend
 
@@ -47,8 +58,11 @@ asynchrones sauf `getUser`/`onAuth` :
 - Groupes : `listGroups`, `saveGroup(g) -> id`, `deleteGroup(id)`
 - Actifs : `listAssets` (avec `group_ids`), `saveAsset(asset, groupIds) -> id`, `setMembership(assetId, groupId, on)`, `deleteAsset(id)`
 - Budget : `listBudget`, `saveBudget(item)`, `deleteBudget(id)`
+- Comptes : `listAccounts`, `saveAccount(a) -> id`, `deleteAccount(id)` (supprime ses mouvements),
+  `listAccountEntries`, `saveAccountEntry(e) -> id`, `deleteAccountEntry(id)`
+  (supprimer un actif garde ses ordres, `asset_id` passe à null)
 - Marché : `searchSymbols(q)`, `history(symbols, range)` → `{ series: {SYM: {currency, name, points: [[ms, close]]}}, errors }`
-- Démo seulement : `seedExample("portfolio" | "budget")`
+- Démo seulement : `seedExample("portfolio" | "budget" | "accounts")`
 
 Toute nouvelle fonctionnalité de données doit être ajoutée **aux deux** backends.
 
@@ -75,6 +89,17 @@ Toute nouvelle fonctionnalité de données doit être ajoutée **aux deux** back
 - Axe des dates = union des jours de cotation ; chaque série est complétée vers l'avant
   (dernier cours connu). Avant la première cotation : `null`.
 - Groupe / total = somme point par point, `null` tant qu'un membre n'a pas de cours.
+- Ordres reliés (js/positions.js) : un `account_entries` de type `order` avec `asset_id`, `quantity`,
+  `price` (devise de l'actif), `amount`/`fees` (euros). `applyOrders` remplace quantity, unit_price (PRU
+  hors frais), purchase_fees et purchase_date de l'actif, et ajoute `_orders`, `_steps`
+  (quantité après chaque ordre), `_realized`, `_raw` (ligne en base : `rawAsset()` pour enregistrer).
+  Méthode du prix moyen pondéré (PMP) ; `enrichEntries` recalcule `cost_basis` des ventes reliées.
+  Un actif sans ordre garde ses champs saisis. Au premier ordre sur un tel actif, `legacyBuy` crée
+  un achat initial à partir de sa position. Un nouvel actif avec compte crée son achat (`recordBuy`).
+  Position revendue (quantité 0) : section « Positions vendues » du portefeuille.
+- Graphe : `quantityAt` utilise la quantité détenue chaque jour d'après les ordres. Les % (colonne,
+  mode Performance, figures) viennent de `flowFreePerf` : quantités de la veille × cours du jour,
+  donc un achat ou une vente n'est ni un gain ni une perte.
 - Plus-value = valeur actuelle − coût de revient ; coût = prix d'achat × quantité +
   `purchase_fees` (frais d'achat / courtage, montant total dans la devise de l'actif),
   converti au taux de change actuel.
@@ -91,7 +116,10 @@ Toute nouvelle fonctionnalité de données doit être ajoutée **aux deux** back
 
 ### Formulaire d'actif (js/pages/portfolio.js)
 
-- On choisit d'abord le type (boutons), puis `TYPE_UI` adapte libellés, exemples et liste
+- Types proposés : action, etf, crypto, obligation, autre. **Matières premières et devises ont
+  été retirées** (outil pour débutants) : `LEGACY_TYPES` ne sert qu'à afficher d'anciens actifs,
+  et ces types sont filtrés des résultats de recherche.
+- On choisit d'abord le compte, puis le type (boutons), puis `TYPE_UI` adapte libellés, exemples et liste
   rapide ; les champs portant `data-for="types…"` ne s'affichent que pour ces types :
   ISIN (action, etf, obligation), TER (etf, obligation), staking (crypto),
   « sans cotation » (autre, obligation). Choisir un résultat de recherche d'un autre type
@@ -108,13 +136,60 @@ Toute nouvelle fonctionnalité de données doit être ajoutée **aux deux** back
   déjà utilisées dans le budget, puis suggestions du type, puis « + Nouvelle catégorie… »).
   Le tableau « Toutes les lignes » a un filtre par catégorie.
 
+### Comptes (js/accounts.js, js/pages/accounts.js)
+
+- `account_type` : `pea`, `cto`, `av` (assurance-vie), `per`, `crypto`, `livret`, `autre`.
+  `ACCOUNT_TYPES[t].taxOn` : `sale` (cto, crypto, autre : chaque vente avec gain est imposée),
+  `withdrawal` (pea, av, per : seuls les retraits, sur leur part de gain), `none` (livret).
+- Mouvements (`account_entries.kind`) : `order` (achat/vente, `amount`, `fees` = courtage,
+  `cost_basis` = prix de revient des titres vendus, + `asset_id/quantity/price` si relié),
+  `fee` (frais annuels, `category`), `withdrawal` (`amount` retiré, `gain` = part de plus-value),
+  `tax` (impôt payé, `tax_year`), `deposit` (versement : bilan du compte, plafond PEA 150 000 €),
+  `dividend` (montant brut, `asset_id` facultatif ; imposé à la flat tax seulement si taxOn = sale).
+- Bilan par compte : valeur des titres reliés (cours du jour), plus-values latentes et réalisées,
+  dividendes, versements nets, gain par rapport aux versements, frais.
+- `peaWarning(asset)` (brokers.js) : alerte si crypto, obligation, ISIN hors EEE ou action US sur un PEA.
+- Lexique : `term(clé)` de util.js (GLOSSARY) affiche un mot souligné avec une bulle d'explication.
+- Courtier : `BROKERS[].kind` = `broker` (actions, ETF) ou `crypto` (Kraken, Coinbase, Bitpanda,
+  Revolut, Bitstack, Coinhouse, Paymium ; Binance absente faute d'agrément MiCA en France).
+  Marchés : `eu`, `us`, `crypto`. `accounts.broker` (nom affiché) + `broker_offer` (`"courtier:offre"`, clé de
+  js/brokers.js, null pour un établissement hors liste). Un ordre garde son `market`
+  (`eu`, `us`, `other`) ; ses frais sont pré-remplis par `computeFee` (plafond PEA 0,5 %) et
+  restent modifiables. Grilles vérifiées chaque mois par une tâche planifiée Claude (le 1er,
+  10 h 47, heure de Paris) qui propose les corrections sans committer ; mettre à jour `checked`.
+- Actif du portefeuille : `assets.account_id` (facultatif, choisi en tête du formulaire). Si le
+  compte a une grille et que le marché se déduit du symbole (`marketOf` : `.PA/.AS/.BR/.LS/.IR`
+  → Euronext, ticker nu → US, type crypto → `crypto`), `purchase_fees` est calculé et le champ « frais » est masqué ;
+  sinon il reste saisissable.
+- Plus-value d'une vente = `amount − fees − cost_basis` (null si `cost_basis` vide : pas comptée).
+- Taux par défaut (`defaultRate`) : flat tax 31,4 % depuis 2026 (30 % avant) ; PEA ≥ 5 ans :
+  prélèvements sociaux 18,6 % (17,2 % avant 2026) ; assurance-vie ≥ 8 ans : 17,2 %, sinon 30 % ;
+  livret 0. `accounts.tax_rate` (facultatif) remplace le taux par défaut.
+- Impôt estimé par compte et par année = max(0, Σ plus-value × taux) + dividendes × taux : les
+  pertes de l'année compensent les gains du même compte (pas les dividendes). Non gérés : report des pertes sur 10 ans, compensation
+  entre comptes, option barème. L'interface présente tout comme une **estimation**.
+
+### Export Excel (js/export.js, js/xlsx.js)
+
+- Menu Paramètres → « Exporter mes données (Excel) » : `panel-finance-AAAA-MM-JJ.xlsx`, feuilles
+  Portefeuille (cours du moment + total), Groupes, Comptes, Mouvements, Impôts par année, Budget,
+  À propos. Montants en EUR au format `#,##0.00 €`, dates en vraies dates Excel.
+- Téléchargement : lien `<a download>` ; dans l'artefact Claude (téléchargements bloqués), passe
+  par la capacité `downloads` (`window.claude.use("downloads")`, déclarée sur l'artefact).
+- Toute nouvelle donnée doit aussi apparaître dans l'export **et** être relue par la restauration
+  (js/import.js, colonnes retrouvées par le début de leur en-tête).
+- Import (menu Paramètres) : un export de l'application (feuilles Portefeuille + À propos) est
+  restauré (comptes et groupes de même nom réutilisés, le reste ajouté). Sinon : choix de la feuille,
+  ligne d'en-têtes et colonnes détectées, aperçu ; ISIN sans symbole → recherche ; sinon « sans cotation ».
+
 ## Base de données (Supabase)
 
-Tables : `asset_groups`, `assets`, `asset_group_members` (n-n), `budget_items`, `market_cache`.
+Tables : `asset_groups`, `assets`, `asset_group_members` (n-n), `budget_items`, `accounts`,
+`account_entries`, `market_cache`.
 - Chaque table métier a `user_id uuid default auth.uid()` et **RLS activée** avec 4 policies
   `own_*` (`(select auth.uid()) = user_id`) : un compte ne voit que ses lignes.
 - `asset_group_members` a un trigger qui vérifie que l'actif et le groupe appartiennent au
-  même utilisateur.
+  même utilisateur ; `account_entries` a un trigger équivalent pour son compte et son actif (`asset_id`).
 - `market_cache` : RLS activée **sans policy** → accessible uniquement par la clé service
   (Edge Function).
 - Ne jamais mettre la clé `service_role` côté client. La clé publique (anon/publishable) dans

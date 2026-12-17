@@ -2,13 +2,16 @@
 import { createBackend } from "./backend/index.js";
 import { esc, $, toast, modal, ICONS } from "./util.js";
 import { renderAuth } from "./pages/auth.js";
+import { VERSION, REPO } from "./version.js";
 import { renderPortfolio } from "./pages/portfolio.js";
 import { renderTracking } from "./pages/tracking.js";
 import { renderBudget } from "./pages/budget.js";
+import { renderAccounts } from "./pages/accounts.js";
 
 const ROUTES = {
   portefeuille: { title: "Portefeuille", render: renderPortfolio },
   suivi: { title: "Suivi des cours", render: renderTracking },
+  comptes: { title: "Comptes", render: renderAccounts },
   budget: { title: "Budget", render: renderBudget },
 };
 const DEFAULT_ROUTE = "portefeuille";
@@ -28,15 +31,19 @@ function renderShell(user) {
   app.innerHTML = `
     <header class="topbar"><div class="topbar-in">
       <a class="brand" href="#portefeuille">${LOGO}<span>Panel finance</span></a>
+      <a class="version" id="version" href="https://github.com/${REPO}/commits/main" target="_blank" rel="noopener" data-tip="Version ${VERSION}">v${VERSION}</a>
       <nav class="nav" aria-label="Pages">
         ${Object.entries(ROUTES).map(([k, r]) => `<a href="#${k}" data-route="${k}">${r.title}</a>`).join("")}
       </nav>
       <div class="account">
-        <button class="btn small" id="account-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu">${ICONS.user}<span>Compte</span>${ICONS.chevron}</button>
+        <button class="btn small" id="account-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="account-menu">${ICONS.gear}<span>Paramètres</span>${ICONS.chevron}</button>
         <div class="account-menu" id="account-menu" role="menu" hidden>
           <div class="account-who"><span class="small muted">Connecté en tant que</span><b id="account-email"></b></div>
           <button role="menuitem" data-acc="email">Modifier l'adresse e-mail</button>
           <button role="menuitem" data-acc="password">Modifier le mot de passe</button>
+          <hr>
+          <button role="menuitem" data-acc="export">Exporter mes données (Excel)</button>
+          <button role="menuitem" data-acc="import">Importer un fichier Excel</button>
           <hr>
           <button role="menuitem" data-acc="logout" class="danger-item">Se déconnecter</button>
         </div>
@@ -46,6 +53,7 @@ function renderShell(user) {
     </header>
     <main id="page"></main>`;
   $("#account-email").textContent = user.email;
+  bindVersion();
   bindAccountMenu();
   renderRoute();
 }
@@ -70,6 +78,39 @@ async function renderRoute() {
   }
 }
 
+// Au survol de la version : commit qui a modifié js/version.js en dernier (API GitHub publique,
+// 60 requêtes/h par IP : résultat gardé en sessionStorage).
+function bindVersion() {
+  const el = $("#version");
+  const KEY = "finance-panel-commit:" + VERSION;
+  let loading = false;
+  const show = (c) => {
+    const when = new Date(c.date).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+    el.dataset.tip = `Version ${VERSION} · commit ${c.sha.slice(0, 7)} du ${when}`;
+    el.href = c.url;
+    el.setAttribute("aria-label", el.dataset.tip);
+  };
+  try { const c = JSON.parse(sessionStorage.getItem(KEY)); if (c) return show(c); } catch {}
+  const load = async () => {
+    if (loading) return;
+    loading = true;
+    el.dataset.tip = `Version ${VERSION} · recherche du commit…`;
+    try {
+      const r = await fetch(`https://api.github.com/repos/${REPO}/commits?path=js/version.js&per_page=1`, { headers: { Accept: "application/vnd.github+json" } });
+      if (!r.ok) throw new Error(r.status);
+      const [c] = await r.json();
+      const info = { sha: c.sha, date: c.commit.committer.date, url: c.html_url };
+      try { sessionStorage.setItem(KEY, JSON.stringify(info)); } catch {}
+      show(info);
+    } catch {
+      el.dataset.tip = `Version ${VERSION} · commit indisponible${backend.mode === "demo" ? " en mode démo" : ""}`;
+      loading = false;
+    }
+  };
+  el.addEventListener("mouseenter", load);
+  el.addEventListener("focus", load);
+}
+
 function bindAccountMenu() {
   const btn = $("#account-btn"), menu = $("#account-menu");
   const items = () => [...menu.querySelectorAll("[role=menuitem]")];
@@ -91,7 +132,22 @@ function bindAccountMenu() {
     if (act === "logout") backend.signOut();
     else if (act === "password") changePassword();
     else if (act === "email") changeEmail();
+    else if (act === "export") exportExcel();
+    else if (act === "import") import("./import.js").then((m) => m.importDialog(backend)).catch((e) => toast("Import indisponible : " + e.message, "error"));
   });
+}
+
+async function exportExcel() {
+  toast("Préparation du fichier Excel…");
+  try {
+    const { downloadExport } = await import("./export.js");
+    const name = await downloadExport(backend);
+    toast(`Fichier ${name} enregistré`);
+  } catch (e) {
+    if (e?.code === "declined") return;
+    console.error(e);
+    toast("Export impossible : " + (e?.message || e), "error");
+  }
 }
 
 async function changeEmail() {
@@ -150,7 +206,23 @@ function renderForUser(user) {
     backend.onAuth(renderForUser);
     renderForUser(backend.getUser());
     window.addEventListener("hashchange", () => { if (backend.getUser()) renderRoute(); });
+    // Tableaux empilés sur mobile : chaque cellule reçoit l'intitulé de sa colonne (data-l)
+    new MutationObserver(() => {
+      for (const c of document.querySelectorAll(".stack td:not([data-l])")) {
+        let i = 0, p = c;
+        while ((p = p.previousElementSibling)) i += p.colSpan;
+        c.dataset.l = c.closest("table").tHead?.rows[0]?.cells[i]?.textContent.trim() || "";
+      }
+    }).observe(document.body, { childList: true, subtree: true });
     window.addEventListener("fp:password-recovery", () => changePassword(true));
+    window.addEventListener("fp:waking", (e) => {
+      let el = document.getElementById("waking");
+      if (!e.detail) { el?.remove(); return; }
+      if (el) return;
+      el = Object.assign(document.createElement("div"), { id: "waking", className: "waking", role: "status",
+        textContent: "Le serveur se réveille après une période d'inactivité, ça peut prendre jusqu'à 2 minutes…" });
+      document.body.appendChild(el);
+    });
     window.addEventListener("unhandledrejection", (e) => toast(e.reason?.message || "Erreur inattendue", "error"));
   })();
 }

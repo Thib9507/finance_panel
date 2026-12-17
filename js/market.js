@@ -2,19 +2,42 @@
 // conversion en devise de base, alignement des dates, agrégation par groupe et total.
 import { CONFIG } from "./config.js";
 import { ymd, parseYmd, today } from "./util.js";
+import { ordersQtyAt } from "./positions.js";
 
 // Quantité détenue à une date (YYYY-MM-DD) : pour un actif en staking, la quantité saisie
 // grossit des récompenses estimées (APY composé quotidiennement) depuis staking_since.
+// Pour un actif relié à des ordres, la quantité de départ est celle détenue à cette date
+// (le graphe montre donc les achats et ventes réels).
 export function quantityAt(a, day = today()) {
+  const held = ordersQtyAt(a, day);
+  if (held != null) return a.staking_since ? stakeGrow(held, a, day) : held;
+  return stakeGrow(a.quantity, a, day);
+}
+function stakeGrow(q, a, day) {
   const apy = Number(a.staking_apy);
-  if (!apy || !a.staking_since || day <= a.staking_since) return a.quantity;
+  if (!apy || !a.staking_since || day <= a.staking_since) return q;
   const days = Math.round((parseYmd(day) - parseYmd(a.staking_since)) / 86400000);
-  return a.quantity * Math.pow(1 + apy / 100 / 365, days);
+  return q * Math.pow(1 + apy / 100 / 365, days);
 }
 export const isStaking = (a) => Number(a.staking_apy) > 0 && !!a.staking_since;
 
 const BASE = CONFIG.BASE_CURRENCY;
 const fxSymbol = (cur) => `${cur}${BASE}=X`;
+
+// Dernier taux de change connu (1 unité de `cur` en devise de base), mis en cache. null si indisponible.
+const fxCache = new Map();
+export async function latestFx(backend, cur) {
+  if (!cur || cur === BASE) return 1;
+  if (fxCache.has(cur)) return fxCache.get(cur);
+  let rate = null;
+  try {
+    const h = await backend.history([fxSymbol(cur)], "1mo");
+    const pts = h.series[fxSymbol(cur)]?.points ?? [];
+    rate = pts.length ? pts[pts.length - 1][1] : null;
+  } catch {}
+  if (rate) fxCache.set(cur, rate);
+  return rate;
+}
 
 // Valeur la plus récente <= t (séries triées) : remplissage vers l'avant
 function forwardFill(points, days) {
@@ -78,7 +101,7 @@ export async function loadPortfolio(backend, assets, range) {
     const value = lastIdx >= 0 ? values[lastIdx] : null;
     const prevIdx = lastIndex(values, lastIdx - 1);
     result.set(a.id, {
-      values, price, currency: cur, fx: fxNow, value, quantityNow: quantityAt(a),
+      values, qty, unit: prices.map((p, i) => (p == null || !fx || fx[i] == null ? null : p * fx[i])), price, currency: cur, fx: fxNow, value, quantityNow: quantityAt(a),
       // coût de revient = prix d'achat × quantité + frais d'achat (devise de l'actif)
       cost: fxNow != null ? (a.unit_price * a.quantity + (Number(a.purchase_fees) || 0)) * fxNow : null,
       fees: fxNow != null ? (Number(a.purchase_fees) || 0) * fxNow : null,
@@ -105,6 +128,30 @@ export function sumSeries(list, length) {
     for (const v of list) { if (v[i] == null) return null; s += v[i]; }
     return s;
   });
+}
+
+// Performance « hors achats et ventes » (méthode time-weighted) : chaque jour, on valorise les
+// quantités de la veille aux cours du jour. Un achat ou une vente ne crée donc ni gain ni perte.
+// Retourne { perf: [% cumulé ou null], pnl: gain en devise de base sur la période }.
+export function flowFreePerf(infos, length) {
+  const perf = Array(length).fill(null);
+  let idx = null, pnl = 0;
+  for (let i = 0; i < length; i++) {
+    if (idx == null) {
+      if (infos.some((x) => x.values[i] > 0)) { idx = 1; perf[i] = 0; }
+      continue;
+    }
+    let prev = 0, cur = 0, ok = true;
+    for (const x of infos) {
+      const q = x.qty[i - 1] ?? 0;
+      if (!q) continue;
+      if (x.unit[i - 1] == null || x.unit[i] == null) { ok = false; break; }
+      prev += q * x.unit[i - 1]; cur += q * x.unit[i];
+    }
+    if (ok && prev > 0) { idx *= cur / prev; pnl += cur - prev; }
+    perf[i] = (idx - 1) * 100;
+  }
+  return { perf, pnl };
 }
 
 export function toPerformance(values) {

@@ -16,7 +16,7 @@ export function renderAuth(root, { backend }) {
   <div class="auth">
     <div class="auth-art">
       <div><h1>Tes finances, sur une seule page.</h1>
-      <p>Portefeuille d'actifs et groupes, suivi des cours des actions, de l'or ou du pétrole, abonnements et revenus du mois.</p></div>
+      <p>Portefeuille d'actifs et groupes, suivi des cours des actions, ETF et cryptos, frais et impôts de tes comptes, abonnements et revenus du mois.</p></div>
       ${ART}
     </div>
     <div class="auth-form">

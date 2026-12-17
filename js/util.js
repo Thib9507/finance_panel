@@ -31,6 +31,7 @@ export const ICONS = {
   play: svg('<path d="M7 5l12 7-12 7V5z"/>'),
   user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>'),
   chevron: svg('<path d="M6 9l6 6 6-6"/>'),
+  gear: svg('<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>'),
 };
 
 // ISIN : 2 lettres pays + 9 caractères + chiffre de contrôle (Luhn sur les chiffres convertis)
@@ -110,4 +111,28 @@ export function numValue(form, name) {
   const n = Number(raw);
   if (!Number.isFinite(n)) throw new Error("Nombre invalide : " + raw);
   return n;
+}
+
+// Lexique pour débutants : term("pru") affiche le mot souligné en pointillé, avec une bulle
+// d'explication au survol, au focus clavier ou au toucher.
+export const GLOSSARY = {
+  pru: ["PRU", "Prix de revient unitaire : ce que t'a coûté en moyenne chaque titre, frais d'achat compris. Ex. 10 titres achetés 1 000 € + 5 € de frais → PRU 100,50 €."],
+  latente: ["plus-value latente", "Gain (ou perte) « sur le papier » : la différence entre la valeur actuelle et ce que tu as payé. Il n'est ni gagné ni imposé tant que tu ne vends pas."],
+  realisee: ["plus-value réalisée", "Gain (ou perte) définitivement encaissé lors d'une vente : prix de vente − frais − prix de revient des titres vendus. C'est lui qui peut être imposé."],
+  ter: ["TER", "Frais de gestion annuels d'un ETF ou d'un fonds (en % par an). Ils sont déjà retirés du cours : tu ne les paies pas à part."],
+  courtage: ["frais de courtage", "Commission prise par ton courtier à chaque achat ou vente. Ex. 5 € pour un ordre de 1 000 €."],
+  flat: ["flat tax", "Impôt forfaitaire sur les gains de placement (plus-values, dividendes) : 31,4 % depuis 2026 (12,8 % d'impôt + 18,6 % de prélèvements sociaux), 30 % avant."],
+  pea: ["PEA", "Plan d'épargne en actions : enveloppe pour les actions européennes. Pas d'impôt tant que tu ne retires pas ; après 5 ans, seulement 18,6 % de prélèvements sociaux sur les gains retirés. Versements limités à 150 000 €."],
+  cto: ["compte-titres", "Compte sans plafond ni restriction (actions du monde entier, obligations…). Chaque vente avec gain et chaque dividende est imposé à la flat tax."],
+  etf: ["ETF", "Fonds coté en bourse qui réplique un indice (ex. MSCI World = 1 500 grandes entreprises). Une façon simple de diversifier avec un seul achat."],
+  dividende: ["dividende", "Part des bénéfices qu'une entreprise verse à ses actionnaires, en général une fois par an. Imposé à la flat tax sur un compte-titres, pas dans un PEA tant que l'argent y reste."],
+  versement: ["versement", "Argent que tu déposes sur ton compte. Sert à mesurer ta vraie performance (valeur actuelle comparée à ce que tu as versé) et, pour un PEA, le plafond de 150 000 €."],
+  staking: ["staking", "Immobiliser une crypto pour aider à sécuriser son réseau, en échange de récompenses (un rendement annuel, l'APY)."],
+  isin: ["ISIN", "Identifiant international unique d'un titre, sur 12 caractères. Ex. FR0000121014 pour LVMH. Les 2 premières lettres donnent le pays."],
+  pmp: ["prix moyen pondéré", "Méthode légale française : quand tu vends une partie d'une ligne, son prix de revient est la moyenne de tous tes achats, pas celui du premier ni du dernier."],
+};
+export function term(key, label) {
+  const g = GLOSSARY[key];
+  if (!g) return esc(label ?? key);
+  return `<span class="term" tabindex="0" role="note" aria-label="${esc((label ?? g[0]) + " : " + g[1])}" data-def="${esc(g[1])}">${esc(label ?? g[0])}</span>`;
 }

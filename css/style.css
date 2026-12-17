@@ -49,13 +49,28 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .nav { display: flex; gap: 4px; flex: 1; overflow-x: auto; }
 @media (max-width: 720px) {
   .topbar-in { gap: 8px 12px; padding-block: 8px 0; }
-  .brand { flex: 1; font-size: 19px; }
+  .brand { font-size: 19px; }
+  .version { margin-left: 0; margin-right: auto; }
   .nav { order: 3; flex-basis: 100%; margin-inline: -8px; }
   .nav a { padding: 8px 10px; }
 }
 .nav a { flex: none; padding: 10px 14px; border-radius: 8px; color: var(--muted); text-decoration: none; font-weight: 500; min-height: 44px; display: flex; align-items: center; }
 .nav a:hover { color: var(--ink); background: var(--panel); }
 .nav a[aria-current=page] { color: var(--teal); background: var(--teal-soft); }
+@media (max-width: 720px) { .nav a { padding: 8px 10px; } }
+@media (max-width: 480px) {
+  .nav { gap: 0; justify-content: space-between; }
+  .nav a { padding: 8px 7px; font-size: 14.5px; }
+}
+.version { position: relative; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--muted); text-decoration: none; border: 1px solid var(--rule); border-radius: 999px; padding: 2px 8px; margin-left: -12px; white-space: nowrap; }
+.version:hover, .version:focus-visible { color: var(--teal); border-color: var(--teal); }
+.version::after { content: attr(data-tip); position: absolute; left: 0; top: calc(100% + 8px); z-index: 40; background: var(--ink); color: var(--bg); font-size: 13px; padding: 6px 10px; border-radius: 6px; white-space: nowrap; pointer-events: none; opacity: 0; transform: translateY(-4px); transition: .15s; }
+.version:hover::after, .version:focus-visible::after { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .version::after { transition: none; } }
+@media (max-width: 480px) {
+  #account-btn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .version::after { left: 50%; translate: -50% 0; white-space: normal; width: max-content; max-width: min(240px, 62vw); }
+}
 .account { position: relative; }
 .account-menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; min-width: 260px; max-width: calc(100vw - 24px); background: var(--bg); border: 1px solid var(--rule); border-radius: 12px; box-shadow: 0 12px 32px rgb(0 0 0 / .14); padding: 6px; display: grid; }
 .account-who { display: grid; padding: 10px 12px 8px; border-bottom: 1px solid var(--rule); margin-bottom: 4px; }
@@ -203,6 +218,24 @@ input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--teal); fle
 .filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 14px 0 4px; }
 .filters input { max-width: 260px; }
 
+/* ---------- Comptes ---------- */
+.acc-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; margin-top: 16px; }
+.acc-card { text-align: left; border: 1px solid var(--rule); border-radius: 12px; padding: 14px 16px; background: var(--bg); cursor: pointer; display: grid; gap: 4px; align-content: start; }
+.acc-card:hover { border-color: var(--ink); }
+.acc-card[aria-pressed=true] { border-color: var(--teal); box-shadow: inset 0 0 0 1px var(--teal); background: var(--teal-soft); }
+.acc-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.acc-top b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acc-nums { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; font-variant-numeric: tabular-nums; font-family: var(--serif); font-size: 18px; }
+.acc-nums small { display: block; font-family: var(--sans); font-size: 12px; color: var(--muted); }
+.acc-detail .section-head { align-items: flex-start; }
+.fee-grid { border: 1px solid var(--rule); border-radius: 8px; padding: 12px 14px; margin-top: 10px; font-size: 14px; display: grid; gap: 6px; }
+.fee-grid ul { margin: 0; padding-left: 18px; }
+.chip.kind-order { background: var(--teal-soft); border-color: transparent; color: var(--teal); }
+.chip.kind-tax { background: var(--ink); border-color: transparent; color: var(--bg); }
+details.help { border: 1px solid var(--rule); border-radius: 12px; padding: 0 18px; }
+details.help summary { cursor: pointer; font-family: var(--serif); font-size: 20px; padding: 14px 0; min-height: 44px; }
+.help-body { display: grid; gap: 12px; padding-bottom: 18px; max-width: 75ch; }
+
 /* ---------- Authentification ---------- */
 .auth { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); }
 .auth-art { background: var(--teal); color: #fff; padding: clamp(28px, 5vw, 64px); display: flex; flex-direction: column; justify-content: space-between; gap: 32px; }
@@ -228,5 +261,43 @@ dialog.modal footer { display: flex; justify-content: flex-end; gap: 8px; paddin
 .toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 20px); opacity: 0; background: var(--ink); color: var(--bg); padding: 12px 18px; border-radius: 10px; z-index: 100; transition: .25s; max-width: calc(100vw - 32px); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.error { background: var(--danger); color: #fff; }
+.waking { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 120; background: var(--teal); color: light-dark(#fff, #071012); padding: 10px 16px; border-radius: 10px; font-size: 14px; max-width: calc(100vw - 24px); box-shadow: 0 8px 24px rgb(0 0 0 / .2); }
 .loading { color: var(--muted); padding: 40px 0; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+
+/* ---------- Lexique (bulles d'explication) ---------- */
+.term { position: relative; text-decoration: underline dotted; text-underline-offset: 3px; cursor: help; }
+.term::after {
+  content: attr(data-def); position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%);
+  width: max-content; max-width: min(300px, 80vw); padding: 8px 10px; border-radius: 8px;
+  background: var(--ink, #111); color: var(--bg, #fff); font-size: 13px; font-weight: 400; line-height: 1.4;
+  text-align: left; text-transform: none; letter-spacing: 0; white-space: normal;
+  box-shadow: 0 6px 20px rgb(0 0 0 / .2); display: none; pointer-events: none; z-index: 50;
+}
+.term:hover::after, .term:focus::after, .term:focus-visible::after { display: block; }
+.figure .term::after { left: 0; transform: none; }
+
+/* ---------- Répartition du portefeuille ---------- */
+.alloc { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.alloc li { display: grid; grid-template-columns: minmax(110px, 200px) 1fr minmax(140px, auto); gap: 12px; align-items: center; }
+.alloc-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alloc-bar { height: 12px; border-radius: 6px; background: color-mix(in srgb, var(--ink) 8%, transparent); overflow: hidden; }
+.alloc-bar span { display: block; height: 100%; border-radius: 6px; background: var(--teal); }
+.alloc-v { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) {
+  .alloc li { grid-template-columns: 1fr auto; row-gap: 4px; }
+  .alloc-bar { grid-column: 1 / -1; grid-row: 2; }
+}
+/* Barre de plafond (PEA) */
+.cap { margin-top: 8px; }
+.cap .alloc-bar { display: block; height: 8px; margin-top: 6px; }
+.cap .alloc-bar span.over { background: var(--down); }
+
+/* ---------- Bilan d'un compte ---------- */
+.bilan { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; margin-top: 14px; }
+.bilan > div { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 10px; background: var(--panel); }
+.bilan b { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+.acc-val { display: block; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.field.static { display: grid; gap: 6px; margin: 0; align-content: start; font-size: 14px; }
+.field.static > span { font-weight: 500; }
+.field.static b { min-height: 44px; display: flex; align-items: center; gap: 6px; }

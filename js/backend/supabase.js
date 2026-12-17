@@ -7,6 +7,30 @@ let sb = null;
 let user = null;
 const listeners = new Set();
 
+// Le projet Supabase gratuit se met en veille après une période d'inactivité : pendant son
+// réveil (~1 à 2 min), les requêtes échouent (« Failed to fetch », 5xx sans en-têtes CORS).
+// On réessaie toutes les 5 s pendant 2 min 30 en prévenant l'utilisateur (événement fp:waking).
+async function wakingFetch(input, init) {
+  const started = Date.now();
+  let warned = false;
+  for (;;) {
+    try {
+      const res = await fetch(input, init);
+      if (![502, 503, 504, 520, 522, 526].includes(res.status) || Date.now() - started > 150000) {
+        if (warned) window.dispatchEvent(new CustomEvent("fp:waking", { detail: false }));
+        return res;
+      }
+    } catch (e) {
+      if (e?.name === "AbortError" || Date.now() - started > 150000) {
+        if (warned) window.dispatchEvent(new CustomEvent("fp:waking", { detail: false }));
+        throw e;
+      }
+    }
+    if (!warned) { warned = true; window.dispatchEvent(new CustomEvent("fp:waking", { detail: true })); }
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+}
+
 function check({ data, error }) {
   if (error) throw new Error(translate(error.message));
   return data;
@@ -19,6 +43,7 @@ function translate(msg = "") {
   if (m.includes("user already registered")) return "Un compte existe déjà avec cet e-mail.";
   if (m.includes("password should be at least")) return "Le mot de passe est trop court.";
   if (m.includes("rate limit")) return "Trop de tentatives, réessaie dans quelques minutes.";
+  if (m.includes("failed to fetch") || m.includes("networkerror")) return "Le serveur ne répond pas : vérifie ta connexion, ou réessaie dans une minute (il se réveille peut-être après une période d'inactivité).";
   return msg;
 }
 
@@ -28,6 +53,7 @@ export const supabaseBackend = {
     const { createClient } = await import(SUPABASE_JS);
     sb = createClient(CONFIG.SUPABASE_URL, CONFIG.SUPABASE_ANON_KEY, {
       auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+      global: { fetch: wakingFetch },
     });
     const { data } = await sb.auth.getSession();
     user = data.session?.user ? { id: data.session.user.id, email: data.session.user.email } : null;
@@ -107,6 +133,29 @@ export const supabaseBackend = {
     else check(await sb.from("budget_items").insert(row));
   },
   async deleteBudget(id) { check(await sb.from("budget_items").delete().eq("id", id)); },
+
+  // ---------- Comptes ----------
+  async listAccounts() {
+    return check(await sb.from("accounts").select("*").order("created_at"))
+      .map((a) => ({ ...a, tax_rate: a.tax_rate == null ? null : Number(a.tax_rate) }));
+  },
+  async saveAccount(a) {
+    const { id, created_at, user_id, ...row } = a;
+    if (id) { check(await sb.from("accounts").update(row).eq("id", id)); return id; }
+    return check(await sb.from("accounts").insert(row).select("id").single()).id;
+  },
+  async deleteAccount(id) { check(await sb.from("accounts").delete().eq("id", id)); },
+  async listAccountEntries() {
+    const n = (v) => (v == null ? null : Number(v));
+    return check(await sb.from("account_entries").select("*").order("entry_date"))
+      .map((e) => ({ ...e, amount: Number(e.amount), fees: Number(e.fees), cost_basis: n(e.cost_basis), gain: n(e.gain), quantity: n(e.quantity), price: n(e.price) }));
+  },
+  async saveAccountEntry(e) {
+    const { id, created_at, user_id, ...row } = e;
+    if (id) { check(await sb.from("account_entries").update(row).eq("id", id)); return id; }
+    return check(await sb.from("account_entries").insert(row).select("id").single()).id;
+  },
+  async deleteAccountEntry(id) { check(await sb.from("account_entries").delete().eq("id", id)); },
 
   // ---------- Marché ----------
   async searchSymbols(query) {
